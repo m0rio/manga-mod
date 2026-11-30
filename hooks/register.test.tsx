@@ -1,0 +1,136 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+const PANE = {
+  plugin: 'manga-mod',
+  component: 'Pane',
+  requestId: 'manga-koma',
+  props: {
+    title: '漫画のコマ',
+    isFocused: false,
+    bodyColumns: 44,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+/** エンジンの代わりに答える土台。開いたパネルの id を返す。 */
+const world = (on: On) => {
+  const opened: string[] = []
+
+  mock.clock(on, { now: 1_000_000 })
+  on('command.register', () => ({ value: { command: 'manga' } }))
+  on('theme.set', () => ({ value: { isDrawn: true, requestId: 'look' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('ui.open', (_$, e) => {
+    opened.push(e.id)
+
+    return { value: { isPlaced: true } }
+  })
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+
+  return opened
+}
+
+test('書いたファイルと読んだファイルがコマに載り、最初の書き込みで一度だけ開く', async ($, on) => {
+  const opened = world(on)
+
+  on('tool.call', (_$, e) => {
+    if (e.tool === 'Write') {
+      return { result: { type: 'create', filePath: e.file_path, content: 'a\nb\nc\n', structuredPatch: [], originalFile: null } }
+    }
+    if (e.tool === 'Edit') {
+      return {
+        result: {
+          filePath: e.file_path,
+          oldString: 'a',
+          newString: 'z',
+          originalFile: 'a\nb\nc\n',
+          structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 2, lines: ['-a', '+z', '+y', ' b'] }],
+          userModified: false,
+          replaceAll: false,
+        },
+      }
+    }
+
+    return { result: {} }
+  })
+
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Read', file_path: '/work/docs/guide.md' } as never)
+  expect(opened).toEqual([])
+  await $.tool.call({ tool: 'Write', file_path: '/work/src/new.ts', content: 'a\nb\nc\n' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/work/src/new.ts', old_string: 'a', new_string: 'z' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/work/src/old.ts', old_string: 'a', new_string: 'z' } as never)
+  expect(opened).toEqual(['manga-koma'])
+
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const drawn = await desktop.findAll({ type: 'Svg' })
+
+  expect(drawn.map(el => String(el.props.alt))).toEqual([
+    'エージェント: 実行中 0 ・ 完了 0',
+    'ファイル: 編集 1 ・ 新規 1 ・ 読 1 ・ +7 −2',
+  ])
+  expect(String(drawn[1]?.props.source)).toContain('guide.md')
+  await desktop.unmount()
+
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await terminal.find({ type: 'Text', text: /new\.ts/ }))?.text).toBe('    ★ new.ts  +5 −1  [主]')
+  expect((await terminal.find({ type: 'Text', text: /guide\.md/ }))?.text).toBe('    ○ guide.md  [主]')
+  await terminal.unmount()
+})
+
+test('断られた書き込みは行を残さない', async ($, on) => {
+  const opened = world(on)
+
+  on('tool.call', () => ({ deny: 'no' }))
+
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Write', file_path: '/work/secret.env', content: 'x' } as never)
+  expect(opened).toEqual([])
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Text', text: /secret/ })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /ファイル/ }))?.text).toBe('ファイル 0')
+  await ui.unmount()
+})
+
+test('サブエージェントは起動で載り、触ったファイルに番号が付き、終わると完了になる', async ($, on) => {
+  const opened = world(on)
+
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'agent-1' }))
+  on('tool.call', () => ({ result: {} }))
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn({ prompt: 'look', description: '<b>調べる</b> & "読む"', subagentType: 'Explore' } as never)
+  expect(opened).toEqual(['manga-koma'])
+  await $.tool.call({ tool: 'Read', file_path: '/work/a.ts', agentId: 'agent-1' } as never)
+
+  const running = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const top = (await running.findAll({ type: 'Svg' }))[0]
+  const source = String(top?.props.source)
+
+  expect(top?.props.alt).toBe('エージェント: 実行中 1 ・ 完了 0')
+  // 説明文は絵の中で文字として出る。タグにはならない。
+  expect(source).toContain('&lt;b&gt;調べる&lt;/b&gt; &amp; &quot;読む&quot;')
+  expect(source).not.toContain('<b>')
+  expect(source).toContain('Read a.ts')
+  expect(source).toContain('opus 5.5')
+  await running.unmount()
+
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await terminal.find({ type: 'Text', text: /○ a\.ts/ }))?.text).toBe('  ○ a.ts  [1]')
+  await terminal.unmount()
+
+  await $.turn.complete({ answer: 'done', durationMs: 10, isAborted: false, turnId: 't1', agentId: 'agent-1', reason: 'answer' } as never)
+
+  const ended = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect((await ended.findAll({ type: 'Svg' }))[0]?.props.alt).toBe('エージェント: 実行中 0 ・ 完了 1')
+  await ended.unmount()
+})

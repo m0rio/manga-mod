@@ -1,0 +1,10 @@
+{
+  "name": "manga-mod",
+  "version": "0.1.0",
+  "description": "漫画のコマで、サブエージェントの実行状況と触ったファイルの編集状態を見せるサイドパネル。白い紙とすみれ色の線の配色つき。",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "m0rio"
+  }
+}

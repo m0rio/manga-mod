@@ -1,0 +1,13 @@
+{
+  "name": "m0rio-manga-mod",
+  "description": "漫画のコマのサイドパネル manga-mod を入れるためのマーケット。",
+  "owner": {
+    "name": "m0rio"
+  },
+  "plugins": [
+    {
+      "name": "manga-mod",
+      "source": "./"
+    }
+  ]
+}

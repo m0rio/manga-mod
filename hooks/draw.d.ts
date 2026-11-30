@@ -1,0 +1,20 @@
+import type { AgentRun, FileTouch } from '../types'
+
+export type Drawn = { source: string; height: number; alt: string }
+
+export type TreeRow =
+  | { kind: 'dir'; depth: number; name: string }
+  | { kind: 'file'; depth: number; name: string; file: FileTouch }
+
+export declare const C: Record<'card' | 'ink' | 'dim' | 'soft' | 'line' | 'pri' | 'acc' | 'track' | 'bad' | 'good', string>
+
+export declare function esc(text: unknown): string
+export declare function textWidth(text: string, px: number): number
+export declare function fit(text: string, px: number, max: number): string
+export declare function fmtTime(ms: number): string
+export declare function shortModel(model: string): string
+export declare function treeRows(files: readonly FileTouch[], root: string): TreeRow[]
+export declare function agentsKoma(width: number, agents: readonly AgentRun[], at: number): Drawn
+export declare function filesKoma(width: number, files: readonly FileTouch[], root: string, at: number): Drawn
+export declare function glance(width: number, agents: readonly AgentRun[], files: readonly FileTouch[]): Drawn
+export declare function plainLines(agents: readonly AgentRun[], files: readonly FileTouch[], root: string, at: number): string[]
