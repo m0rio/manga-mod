@@ -7,10 +7,12 @@
 // - 効果は薄れて消えず、縮んで消える。
 // - 静止時は無地。動くのは、出来事の直後と、実行中の印だけ。
 // - 描き文字は1つの出来事に1語まで。
+// - キャラクターだけはドット絵で、色も自由。ポーズは滑らかにつながず、コマを切り替えて見せる。
 //
 // 時間の扱い: 画像は1秒ごとに描き直される。動きを「出来事から t 秒たった所」から
 // 再生するため、どのアニメーションにも負の遅延（-t 秒）を付ける。
 
+import { SPRITE, castOf, sprite } from './chars.js'
 import { WORDS } from './words.js'
 
 const TAU = Math.PI * 2
@@ -45,9 +47,15 @@ const CSS = `text{font-family:${FONT}}
 @keyframes mm-squash{0%{transform:scale(1.05,.62)}28%{transform:scale(.97,1.12)}50%{transform:scale(1.02,.96)}72%{transform:scale(.995,1.01)}100%{transform:scale(1,1)}}
 @keyframes mm-skid{0%{transform:translateX(26px) skewX(-18deg)}45%{transform:translateX(-4px) skewX(6deg)}70%{transform:translateX(1px) skewX(-2deg)}100%{transform:translateX(0) skewX(0deg)}}
 @keyframes mm-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-@keyframes mm-bob{0%,100%{transform:translateY(1.2px)}50%{transform:translateY(-1.6px)}}
 @keyframes mm-lift{0%{transform:translateY(0) scale(1)}100%{transform:translateY(-9px) scale(0)}}
 @keyframes mm-wob{0%,100%{transform:scale(.86)}50%{transform:scale(1.14)}}
+@keyframes mm-on{from,to{opacity:1}}
+@keyframes mm-off{from,to{opacity:0}}
+@keyframes mm-ab{0%,49.9%{opacity:1}50%,100%{opacity:0}}
+@keyframes mm-ba{0%,49.9%{opacity:0}50%,100%{opacity:1}}
+@keyframes mm-dive{from{transform:translate(-16px,-46px)}to{transform:translate(0,0)}}
+@keyframes mm-lunge{0%{transform:translateX(-4px)}35%{transform:translateX(3px)}100%{transform:translateX(0)}}
+@keyframes mm-hop{0%,100%{transform:translateY(0)}30%{transform:translateY(-9px)}60%{transform:translateY(0)}78%{transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.fx{display:none}*{animation:none!important}}`
 
 // ───────── 小道具 ─────────
@@ -366,53 +374,152 @@ const numBadge = (cx, cy, label, r = 8) =>
   `<circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="${label === '主' ? C.card : C.soft}" stroke="${C.ink}" stroke-width="1.5"/>` +
   text(cx, cy + r * 0.42, label, { size: r * 1.2, weight: 700, anchor: 'middle' })
 
-/** 実行中の印。浮き沈みする雲、舞い上がる小石、震えるゴゴゴゴ。 */
-const stormCloud = (ctx, x, y, at) => {
-  const cloud = blob(
-    ctx,
-    [
-      [0, 0, 8.5],
-      [-8, 2.5, 6],
-      [8, 3, 6.5],
-      [-2.5, -5.5, 6],
-      [5, -4, 5.5],
-    ],
-    { lx: 0.5, deep: 1.3 },
-  )
-  let pebbles = ''
+// ───────── キャラクター ─────────
 
-  for (let i = 0; i < 3; i++) {
-    pebbles += place(
-      -9 + i * 9,
-      13,
-      loop('mm-lift', 1.1, at + i * 370, 'ease-in'),
-      `<path d="M-2,-1L0,-2.2L2.2,-0.6L1.2,1.8L-1.6,1.6Z" fill="${C.card}" stroke="${C.line}" stroke-width="1.1" stroke-linejoin="round"/>`,
+const PX = SPRITE.scale
+/** 飛び込んでから着地するまでと、着地のしゃがみが終わるまで（秒）。 */
+const LAND = 0.3
+const ENTER = 0.5
+/** 振りかぶりが終わって当たるまでと、一撃が終わるまで（秒）。 */
+const CONTACT = 0.12
+const STRIKE = 0.45
+/** 斬られてから倒れるまで（秒）。 */
+const FALL = 0.2
+
+const frame = (cast, pose) => `<g transform="scale(${PX})" shape-rendering="crispEdges">${sprite(cast, pose)}</g>`
+
+/** 出来事から t0〜t1 秒の間だけ見せる。それ以外は消えている。more は一緒に掛ける動き。 */
+const during = (t, t0, t1, inner, more = '') =>
+  t >= t1 ? '' : `<g style="opacity:0;animation:mm-on ${(t1 - t0).toFixed(2)}s linear ${(t0 - t).toFixed(2)}s${more === '' ? '' : `,${more}`}">${inner}</g>`
+
+/** 出来事から span 秒の間だけ隠す。 */
+const hideFor = (t, span, inner) => `<g style="animation:mm-off ${span}s linear ${(-t).toFixed(2)}s">${inner}</g>`
+
+/** 2コマを交互に見せる。 */
+const flip = (dur, at, first, second) => {
+  const phase = (-((at / 1000) % dur)).toFixed(2)
+
+  return (
+    `<g style="animation:mm-ab ${dur}s linear ${phase}s infinite">${first}</g>` +
+    `<g style="opacity:0;animation:mm-ba ${dur}s linear ${phase}s infinite">${second}</g>`
+  )
+}
+
+/** 丸の中のチェックと ×。キャラクターの足もとに添えて、色に頼らず状態を伝える。 */
+const stateBadge = (x, y, status, t) => {
+  const isFresh = t >= 0 && t < 1.2
+  const ring = `<circle cx="${f(x)}" cy="${f(y)}" r="8" fill="${C.card}" stroke="${C.ink}" stroke-width="2"/>`
+
+  if (status === 'done') {
+    return (
+      ring +
+      `<path d="M${f(x - 4)},${f(y + 0.3)}l2.8,3l5.2,-6.2" fill="none" stroke="${C.acc}" stroke-width="2.6" ` +
+      `stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1"` +
+      (isFresh ? ` style="${anim('mm-draw', 0.28, t - 0.12, 'ease-out')}"` : '') +
+      '/>'
     )
   }
 
-  return (
-    `<g transform="translate(${f(x)},${f(y - 9)})">${pebbles}<g style="${loop('mm-bob', 1.4, at)}">${cloud}</g></g>` +
-    `<g transform="translate(${f(x)},${f(y + 18)})"><g style="animation:mm-jit .16s steps(1) infinite">` +
-    `${wordShape(ctx, 'gogo', 36, -4, 'ink')}</g></g>`
-  )
+  return ring + `<path d="M${f(x - 3.2)},${f(y - 3.2)}l6.4,6.4M${f(x + 3.2)},${f(y - 3.2)}l-6.4,6.4" fill="none" stroke="${C.bad}" stroke-width="2.4" stroke-linecap="round"/>`
 }
 
-const doneMark = (x, y, t, seed) => {
-  const isFresh = t >= 0 && t < 1.2
+/** 当たった所に出す小さな効果。型ごとに変える。 */
+const hitSpark = (cast, x, y, t, seed) => {
+  if (cast === 'blade' || cast === 'scout') {
+    return slash(x - 9, y, t, { len: 24, ang: -0.5, thick: 6, dur: 0.4 }) + ticks(x - 4, y, t, { n: 2, r: 8, len: 6, dir: -0.5 })
+  }
+  if (cast === 'tactician' || cast === 'sage') {
+    return kira(x + 2, y - 2, t, { r: 10, dur: 0.45 }) + ticks(x, y, t, { n: 2, r: 9, len: 6, dir: -0.4 })
+  }
 
-  return (
-    (isFresh ? `<g class="fx">${burst(x, y, t, { seed, r: 24 })}</g>` : '') +
-    `<circle cx="${f(x)}" cy="${f(y)}" r="12.5" fill="${C.card}" stroke="${C.ink}" stroke-width="2.6"/>` +
-    `<path d="M${f(x - 6)},${f(y + 0.5)}l4.2,4.6l8,-9.4" fill="none" stroke="${C.acc}" stroke-width="3.6" ` +
-    `stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1"` +
-    (isFresh ? ` style="${anim('mm-draw', 0.28, t - 0.12, 'ease-out')}"` : '') +
-    '/>'
-  )
+  return burst(x + 1, y, t, { seed, r: 9, spikes: 8, dur: 0.4 }) + ticks(x, y, t, { n: 3, r: 9, len: 6, dir: -0.2, fan: 0.6 })
 }
 
-const failMark = (x, y) =>
-  `<circle cx="${f(x)}" cy="${f(y)}" r="12.5" fill="${C.card}" stroke="${C.ink}" stroke-width="2.6"/>` +
-  `<path d="M${f(x - 5)},${f(y - 5)}l10,10M${f(x + 5)},${f(y - 5)}l-10,10" fill="none" stroke="${C.bad}" stroke-width="3.4" stroke-linecap="round"/>`
+/**
+ * サブエージェント1体。状態ごとのポーズと、出来事の直後の演技。
+ * 起動: 飛び込んで着地する。実行中: 構えて弾む。ツールを呼ぶたび: 振りかぶって当てる。
+ * 完了: 拳を突き上げる。中断: のけぞって倒れる。
+ */
+const actor = (ctx, x, y, a, at) => {
+  const cast = castOf(a.type)
+  const born = (at - a.startedAt) / 1000
+  const hit = a.struckAt === undefined ? -1 : (at - a.struckAt) / 1000
+  const ended = a.endedAt === undefined ? -1 : (at - a.endedAt) / 1000
+  const midX = x + 9.5 * PX
+  const floor = y + 21.8 * PX
+  const handX = x + 21 * PX
+  const handY = y + 13.5 * PX
+  let pose = ''
+  let under = ''
+  let fx = ''
+
+  if (a.status === 'running') {
+    const idle = flip(0.8, at, frame(cast, 'idleA'), frame(cast, 'idleB'))
+
+    if (born >= 0 && born < ENTER) {
+      pose =
+        hideFor(born, ENTER, idle) +
+        during(born, 0, LAND, frame(cast, 'jump'), `mm-dive ${LAND}s cubic-bezier(.5,0,.9,.6) ${(-born).toFixed(2)}s both`) +
+        during(born, LAND, ENTER, frame(cast, 'idleB'))
+    } else if (hit >= 0 && hit < STRIKE) {
+      pose =
+        hideFor(hit, STRIKE, idle) +
+        during(hit, 0, CONTACT, frame(cast, 'windup')) +
+        during(hit, CONTACT, STRIKE, frame(cast, 'strike'), `mm-lunge ${STRIKE - CONTACT}s ease-out ${(CONTACT - hit).toFixed(2)}s both`)
+      fx += during(hit, CONTACT, CONTACT + 0.5, hitSpark(cast, handX, handY, hit - CONTACT, `${a.id}${a.tools}`))
+    } else {
+      pose = idle
+    }
+    // 足もとから舞い上がる小石。動いている印。
+    for (let i = 0; i < 3; i++) {
+      under += place(
+        x + (5 + i * 5) * PX,
+        floor - 1,
+        loop('mm-lift', 1.1, at + i * 370, 'ease-in'),
+        `<path d="M-2,-1L0,-2.2L2.2,-0.6L1.2,1.8L-1.6,1.6Z" fill="${C.card}" stroke="${C.line}" stroke-width="1.1" stroke-linejoin="round"/>`,
+      )
+    }
+    if (born >= 0 && born < LAND + 1.1) {
+      const t = born - LAND
+
+      fx += during(
+        born,
+        LAND,
+        LAND + 1.1,
+        puff(ctx, midX - 16, floor - 2, t, { seed: `${a.id}a`, size: 6, dx: -12, dy: -7, dur: 0.7 }) +
+          puff(ctx, midX + 16, floor - 3, t, { seed: `${a.id}b`, size: 5, dx: 14, dy: -8, dur: 0.75 }) +
+          ticks(midX + 16, y + 20, t, { dir: -0.7, r: 10 }),
+      )
+    }
+  } else if (a.status === 'done') {
+    const isFresh = ended >= 0 && ended < 1.2
+
+    if (isFresh) {
+      under += `<g class="fx">${burst(midX, y + 12 * PX, ended, { seed: a.id, r: 25 })}</g>`
+      fx += ticks(midX - 6, y + 10 * PX, ended, { n: 4, dir: -2.3, r: 22, len: 9, fan: 0.45 })
+    }
+    pose = isFresh ? `<g style="${anim('mm-hop', 0.5, ended, 'ease-out')}">${frame(cast, 'cheer')}</g>` : frame(cast, 'cheer')
+  } else {
+    const isFresh = ended >= 0 && ended < FALL
+
+    pose = isFresh ? hideFor(ended, FALL, frame(cast, 'down')) + during(ended, 0, FALL, frame(cast, 'windup')) : frame(cast, 'down')
+    if (ended >= 0 && ended < 0.8) {
+      fx += slash(midX + 4, y + 11 * PX, ended, { len: 52, ang: -0.5, col: C.bad, thick: 9 })
+    }
+  }
+
+  const shadowX = a.status === 'failed' ? x + 12 * PX : midX
+  const shadowR = a.status === 'failed' ? 33 : 19
+
+  return {
+    body:
+      `<ellipse cx="${f(shadowX)}" cy="${f(floor)}" rx="${shadowR}" ry="3.2" fill="${C.soft}"/>` +
+      under +
+      `<g transform="translate(${f(x)},${f(y)})">${pose}</g>` +
+      (a.status === 'running' ? '' : a.status === 'done' ? stateBadge(x + 18.5 * PX, y + 19 * PX, a.status, ended) : stateBadge(x + 20.5 * PX, y + 14 * PX, a.status, ended)),
+    fx,
+  }
+}
 
 /** ファイルの印。形で見分ける: ○ 読んだ、◆ 編集した、★ 新しく作った。 */
 const fileMark = (x, y, state) => {
@@ -469,7 +576,7 @@ const koma = (ctx, W, H, title, summary, body, fx) => {
   )
 }
 
-const AGENT_ROW = 58
+const AGENT_ROW = 72
 const MAX_AGENTS = 7
 const TOP = 46
 
@@ -477,16 +584,15 @@ const agentRow = (ctx, W, y, a, at, hasRule) => {
   const cy = y + AGENT_ROW / 2
   const left = 18
   const right = W - 24
-  const mx = 38
-  const tx = 66
+  const sx = 14
+  const tx = 90
   const isRunning = a.status === 'running'
   const born = (at - a.startedAt) / 1000
   const ended = a.endedAt === undefined ? -1 : (at - a.endedAt) / 1000
   const room = right - 52 - tx
   const doing = isRunning ? `▸ ${a.doing || '考え中'}` : a.status === 'done' ? '完了' : '中断'
-  const mark = isRunning ? stormCloud(ctx, mx, cy, at) : a.status === 'done' ? doneMark(mx, cy, ended, a.id) : failMark(mx, cy)
-  let row =
-    mark +
+  const who = actor(ctx, sx, y + 2, a, at)
+  let words =
     numBadge(tx + 8, cy - 13, String(a.n)) +
     text(tx + 22, cy - 8.5, fit(a.description || a.type, 13, room - 22), { size: 13, weight: 700 }) +
     text(tx, cy + 6.5, fit(`${a.type} ・ ${shortModel(a.model)}`, 10.5, room), { size: 10.5, fill: C.dim }) +
@@ -497,29 +603,23 @@ const agentRow = (ctx, W, y, a, at, hasRule) => {
     }) +
     text(right, cy - 7, fmtTime((a.endedAt ?? at) - a.startedAt), { size: 12.5, weight: 700, anchor: 'end', tabular: true }) +
     text(right, cy + 8, `${a.tools}手`, { size: 10, fill: C.dim, anchor: 'end', tabular: true })
-  let fx = ''
+  let fx = who.fx
 
   if (isRunning && born >= 0 && born < 0.7) {
-    row = place(W / 2, cy, anim('mm-squash', 0.6, born), `<g transform="translate(${f(-W / 2)},${f(-cy)})">${row}</g>`)
+    words = place(W / 2, cy, anim('mm-squash', 0.6, born), `<g transform="translate(${f(-W / 2)},${f(-cy)})">${words}</g>`)
   }
-  if (isRunning && born >= 0 && born < 1.1) {
-    fx +=
-      puff(ctx, mx - 10, cy + 8, born, { seed: `${a.id}a`, size: 6, dx: -12, dy: -8, dur: 0.7 }) +
-      puff(ctx, mx + 12, cy + 6, born, { seed: `${a.id}b`, size: 5, dx: 14, dy: -10, dur: 0.75 }) +
-      ticks(mx, cy - 8, born, { dir: -1.3, r: 14 }) +
-      sfx(ctx, 'pon', right - 62, cy + 6, born, { size: 54, rot: -8, style: 'hollow', dur: 1 })
+  if (isRunning && born >= 0 && born < LAND + 1.1) {
+    fx += during(born, LAND, LAND + 1.1, sfx(ctx, 'pon', right - 62, cy + 6, born - LAND, { size: 54, rot: -8, style: 'hollow', dur: 1 }))
   }
   if (a.status === 'done' && ended >= 0 && ended < 1.3) {
-    fx +=
-      ticks(mx, cy, ended, { n: 4, dir: -0.6, r: 18, len: 9, fan: 0.5 }) +
-      sfx(ctx, 'don', right - 78, cy + 4, ended, { size: 72, rot: -9, dur: 1.15 })
-  }
-  if (a.status === 'failed' && ended >= 0 && ended < 0.8) {
-    fx += slash(W * 0.5, cy - 4, ended, { len: Math.min(84, W * 0.26), ang: -0.16, col: C.bad, thick: 9 })
+    fx += sfx(ctx, 'don', right - 78, cy + 4, ended, { size: 72, rot: -9, dur: 1.15 })
   }
 
   return {
-    body: (hasRule ? `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="${C.track}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 5"/>` : '') + row,
+    body:
+      (hasRule ? `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="${C.track}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 5"/>` : '') +
+      words +
+      who.body,
     fx,
   }
 }

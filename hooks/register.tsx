@@ -6,7 +6,7 @@ import { agentsKoma, filesKoma, glance, plainLines } from './draw.js'
 import { makeColors } from './make-colors.js'
 
 // 漫画のコマで、サブエージェントの実行状況と、触ったファイルの編集状態を見せる。
-// 絵は draw.js が SVG に組み立てる。ここは出来事を記録して、描き直しを頼むだけ。
+// 絵は draw.js が SVG に組み立てる（サブエージェントのキャラクターは chars.js）。ここは出来事を記録して、描き直しを頼むだけ。
 
 const PLUGIN = 'manga-mod'
 const PANE = 'manga-koma'
@@ -350,7 +350,7 @@ export const register: Register = on => {
       if (who !== undefined) {
         const doing = doingOf(e)
 
-        await update($, agents, list => list.map(a => (a.agentId === who ? { ...a, tools: a.tools + 1, doing } : a)))
+        await update($, agents, list => list.map((a): AgentRun => (a.agentId === who ? { ...a, tools: a.tools + 1, doing, struckAt: at } : a)))
       }
       if (found !== undefined) {
         const { path, kind } = found

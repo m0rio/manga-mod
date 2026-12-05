@@ -28,10 +28,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## 参考にした mods
+## 参考にした mods・ライブラリ
 
-仕組みの参考にした。コードは写していない。
+仕組みの参考にした。コードも絵も写していない。
 
 - [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree)（ファイルの木と、Claude の動きの見せ方）
 - [savvy-progress](https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress)（サブエージェントの追い方）
 - [claude-skins](https://github.com/hellosverre/claude-skins)（配色の持たせ方）
+- [pixelfx](https://github.com/patch-gg/pixelfx)（キャラクターの演技の組み立て: 構える、振りかぶる、当てる、戻る。当たった瞬間に止める）
+
+## キャラクター
+
+`hooks/chars.js` の6人（熱血、剣士、斥候、軍師、怪力、学者）は、少年漫画によくある型から描いたオリジナル。特定の作品の人物を写したものではない。

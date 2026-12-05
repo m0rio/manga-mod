@@ -1,6 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { CAST, castOf, gridOf, SPRITE } from './chars.js'
+import { agentsKoma } from './draw.js'
+import type { AgentRun } from '../types'
+
 const PANE = {
   plugin: 'manga-mod',
   component: 'Pane',
@@ -120,6 +124,9 @@ test('サブエージェントは起動で載り、触ったファイルに番�
   expect(source).not.toContain('<b>')
   expect(source).toContain('Read a.ts')
   expect(source).toContain('opus 5.5')
+  // Explore は斥候。ドット絵として、口当ての色で描かれる。
+  expect(source).toContain('crispEdges')
+  expect(source).toContain('#19b5a5')
   await running.unmount()
 
   const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -133,4 +140,66 @@ test('サブエージェントは起動で載り、触ったファイルに番�
 
   expect((await ended.findAll({ type: 'Svg' }))[0]?.props.alt).toBe('エージェント: 実行中 0 ・ 完了 1')
   await ended.unmount()
+})
+
+test('エージェントの種類でキャラクターが決まり、同じ種類はいつも同じ顔になる', async () => {
+  expect(castOf('Explore')).toBe('scout')
+  expect(castOf('Plan')).toBe('tactician')
+  expect(castOf('general-purpose')).toBe('hero')
+  expect(castOf('claude-code-guide')).toBe('sage')
+  expect(castOf('code-reviewer')).toBe(castOf('code-reviewer'))
+  expect(['blade', 'brawn']).toContain(castOf('code-reviewer'))
+  expect(Object.keys(CAST)).toEqual(['hero', 'blade', 'scout', 'tactician', 'brawn', 'sage'])
+
+  // どの絵も決めた大きさに収まり、輪郭の墨を持つ。
+  for (const cast of ['hero', 'blade', 'scout', 'tactician', 'brawn', 'sage'] as const) {
+    for (const pose of ['idleA', 'idleB', 'windup', 'strike', 'cheer', 'down', 'jump'] as const) {
+      const grid = gridOf(cast, pose)
+
+      expect(grid.length).toBe(SPRITE.h)
+      expect(grid.every(row => row.length === SPRITE.w)).toBe(true)
+      expect(grid.flat()).toContain('k')
+    }
+  }
+})
+
+test('状態ごとにポーズが変わり、絵は大きさの上限に収まる', async () => {
+  const at = 5_000_000
+  const run = (n: number, over: Partial<AgentRun>): AgentRun => ({
+    id: `a${n}`,
+    agentId: `a${n}`,
+    n,
+    type: ['general-purpose', 'Explore', 'Plan', 'claude-code-guide', 'code-reviewer', 'refactor', 'tester'][n % 7] ?? 'x',
+    description: `仕事 ${n}`,
+    model: 'claude-opus-5-5',
+    status: 'running',
+    startedAt: at - 60_000,
+    tools: 3,
+    doing: 'Read a.ts',
+    ...over,
+  })
+  const idle = agentsKoma(344, [run(1, {})], at).source
+  const struck = agentsKoma(344, [run(1, { struckAt: at - 50 })], at).source
+  const born = agentsKoma(344, [run(1, { startedAt: at - 50 })], at).source
+  const done = agentsKoma(344, [run(1, { status: 'done', endedAt: at - 30_000 })], at).source
+  const failed = agentsKoma(344, [run(1, { status: 'failed', endedAt: at - 30_000 })], at).source
+
+  // 構えは2コマを交互に見せる。一撃と起動は、その間だけ別のコマを出す。
+  expect(idle).toContain('animation:mm-ab ')
+  expect(idle).not.toMatch(/mm-lunge \d/)
+  expect(struck).toMatch(/mm-lunge \d/)
+  expect(born).toMatch(/mm-dive \d/)
+  // 終わったあとは動かない。チェックか × が付く。
+  expect(done).not.toContain('animation:mm-ab ')
+  expect(failed).not.toContain('animation:mm-ab ')
+  expect(done).not.toBe(failed)
+
+  // 7体が同時に一撃を出しても、画像の上限（131,072 字）に収まる。
+  const crowd = agentsKoma(
+    344,
+    [1, 2, 3, 4, 5, 6, 7, 8].map(n => run(n, { struckAt: at - 50 })),
+    at,
+  ).source
+
+  expect(crowd.length).toBeLessThan(131_072)
 })

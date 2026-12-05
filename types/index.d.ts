@@ -16,6 +16,8 @@ export type AgentRun = {
   tools: number
   /** いまの動き（最後に呼んだツールと対象）。 */
   doing: string
+  /** 最後にツールを呼んだ時刻。キャラクターの一撃の起点になる。 */
+  struckAt?: number
 }
 
 export type FileState = 'read' | 'edit' | 'new'
