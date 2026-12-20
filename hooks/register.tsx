@@ -271,22 +271,29 @@ export const register: Register = on => {
         await update($, agents, prev => prev.map(a => (a.id === id ? revive(a, at) : a)))
       } else {
         const current: Panel = await read($, panel)
-        const n = current.seq + 1
-        const run: AgentRun = {
-          id,
-          ...(started.agentId === undefined ? {} : { agentId: started.agentId }),
-          n,
-          type: e.subagentType,
-          description: clip(e.description, 80),
-          model: started.model,
-          status: 'running',
-          startedAt: at,
-          tools: 0,
-          doing: '',
-        }
+        let n = current.seq + 1
 
-        await update($, panel, prev => ({ ...prev, seq: n }))
-        await update($, agents, prev => [...prev, run].slice(-200))
+        // 番号は、一覧に足すその場で決める。同時に起動したエージェントが同じ番号にならないようにする。
+        await update($, agents, prev => {
+          n = Math.max(current.seq, ...prev.map(a => a.n)) + 1
+
+          const run: AgentRun = {
+            id,
+            ...(started.agentId === undefined ? {} : { agentId: started.agentId }),
+            ...(e.parentAgentId === undefined ? {} : { parentAgentId: e.parentAgentId }),
+            n,
+            type: e.subagentType,
+            description: clip(e.description, 80),
+            model: started.model,
+            status: 'running',
+            startedAt: at,
+            tools: 0,
+            doing: '',
+          }
+
+          return [...prev, run].slice(-200)
+        })
+        await update($, panel, prev => ({ ...prev, seq: Math.max(prev.seq, n) }))
       }
       await update($, now, () => at)
       await autoOpen($)

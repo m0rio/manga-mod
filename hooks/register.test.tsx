@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { CAST, castOf, gridOf, SPRITE } from './chars.js'
-import { agentsKoma } from './draw.js'
+import { agentsKoma, agentTree, plainLines } from './draw.js'
 import type { AgentRun } from '../types'
 
 const PANE = {
@@ -202,4 +202,52 @@ test('状態ごとにポーズが変わり、絵は大きさの上限に収ま�
   ).source
 
   expect(crowd.length).toBeLessThan(131_072)
+})
+
+test('子は起動した親のすぐ下に並び、同時に起動しても番号は重ならない', async ($, on) => {
+  world(on)
+
+  let born = 0
+
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `agent-${++born}` }))
+
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await Promise.all(
+    ['一', '二', '三'].map(description => $.agent.spawn({ prompt: 'go', description, subagentType: 'general-purpose' } as never)),
+  )
+  await $.agent.spawn({ prompt: 'go', description: '孫', subagentType: 'Explore', parentAgentId: 'agent-1' } as never)
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const rows = (await pane.findAll({ type: 'Text' })).map(node => String(node.text)).filter(line => /^\s+(└ )?\d+\. /.test(line))
+
+  // 番号は 1 から 4 まで、どれも1回ずつ。
+  expect(rows.map(line => line.match(/(\d+)\. /)?.[1]).sort()).toEqual(['1', '2', '3', '4'])
+  // 孫は、起動した agent-1 の行のすぐ下に、字下げして出る。
+  const child = rows.findIndex(line => line.includes('孫'))
+
+  expect(rows[child]).toMatch(/^ {4}└ 4\. 孫/)
+  expect(rows[child - 1]).toContain('一')
+  await pane.unmount()
+})
+
+test('親が一覧に無い子や、輪になった親子も、落とさずに並べる', async () => {
+  const run = (n: number, over: Partial<AgentRun>): AgentRun => ({
+    id: `a${n}`,
+    agentId: `a${n}`,
+    n,
+    type: 'general-purpose',
+    description: `仕事 ${n}`,
+    model: 'claude-opus-5-5',
+    status: 'running',
+    startedAt: n,
+    tools: 0,
+    doing: '',
+    ...over,
+  })
+  const list = [run(1, { parentAgentId: 'gone' }), run(2, { parentAgentId: 'a3' }), run(3, { parentAgentId: 'a2' })]
+  const tree = agentTree(list)
+
+  expect(tree.map(row => row.agent.n).sort()).toEqual([1, 2, 3])
+  expect(tree.find(row => row.agent.n === 1)?.depth).toBe(0)
+  expect(plainLines(list, [], '/work', 10).filter(line => /\d+\. /.test(line))).toHaveLength(3)
 })

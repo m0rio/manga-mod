@@ -583,12 +583,56 @@ const AGENT_ROW = 72
 const MAX_AGENTS = 7
 const TOP = 46
 
-const agentRow = (ctx, W, y, a, at, hasRule) => {
+const INDENT = 18
+const MAX_DEPTH = 2
+
+/** 親子の順に並べる。親のすぐ下に、その親が起動した子を置く。親が一覧に無い子は、いちばん上の段に置く。 */
+export const agentTree = agents => {
+  const running = agents.filter(a => a.status === 'running').sort((a, b) => b.startedAt - a.startedAt)
+  const ended = agents.filter(a => a.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+  const ordered = [...running, ...ended]
+  const byId = new Map(agents.filter(a => a.agentId !== undefined).map(a => [a.agentId, a]))
+  const parentOf = a => (a.parentAgentId === undefined || a.parentAgentId === a.agentId ? undefined : byId.get(a.parentAgentId))
+  const out = []
+  const seen = new Set()
+  const walk = (a, depth, parent) => {
+    if (seen.has(a.id)) {
+      return
+    }
+    seen.add(a.id)
+    out.push({ agent: a, depth: Math.min(depth, MAX_DEPTH), parent })
+    for (const child of ordered) {
+      if (parentOf(child) === a) {
+        walk(child, depth + 1, a)
+      }
+    }
+  }
+
+  for (const a of ordered) {
+    if (parentOf(a) === undefined) {
+      walk(a, 0, undefined)
+    }
+  }
+  // 親子が輪になった記録が残っていても、だれも落とさない。
+  for (const a of ordered) {
+    walk(a, 0, undefined)
+  }
+
+  return out
+}
+
+const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined) => {
   const cy = y + AGENT_ROW / 2
   const left = 18
   const right = W - 24
-  const sx = 14
-  const tx = 90
+  const sx = 14 + depth * INDENT
+  const tx = 90 + depth * INDENT
+  const elbowX = left + 4 + (depth - 1) * INDENT
+  const elbow =
+    depth > 0
+      ? `<path d="M${f(elbowX)} ${f(y + 4)}V${f(cy)}H${f(elbowX + 9)}" fill="none" stroke="${C.ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
+      : ''
+  const kin = parent === undefined ? '' : `${parent.n}の子 ・ `
   const isRunning = a.status === 'running'
   const born = (at - a.startedAt) / 1000
   const ended = a.endedAt === undefined ? -1 : (at - a.endedAt) / 1000
@@ -598,7 +642,7 @@ const agentRow = (ctx, W, y, a, at, hasRule) => {
   let words =
     numBadge(tx + 8, cy - 13, String(a.n)) +
     text(tx + 22, cy - 8.5, fit(a.description || a.type, 13, room - 22), { size: 13, weight: 700 }) +
-    text(tx, cy + 6.5, fit(`${a.type} ・ ${shortModel(a.model)}`, 10.5, room), { size: 10.5, fill: C.dim }) +
+    text(tx, cy + 6.5, fit(`${kin}${a.type} ・ ${shortModel(a.model)}`, 10.5, room), { size: 10.5, fill: C.dim }) +
     text(tx, cy + 21, fit(doing, 11, room + 40), {
       size: 11,
       fill: isRunning ? C.line : a.status === 'done' ? C.dim : C.bad,
@@ -621,10 +665,48 @@ const agentRow = (ctx, W, y, a, at, hasRule) => {
   return {
     body:
       (hasRule ? `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="${C.track}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 5"/>` : '') +
+      elbow +
       words +
       who.body,
     fx,
   }
+}
+
+const LEGEND_ROW = 28
+const MAX_TYPES = 8
+
+/** 種別の一覧。どの顔がどの種類のエージェントかを、小さな顔と名前と体数で並べる。 */
+const typeLegend = (W, y, agents) => {
+  const left = 18
+  const right = W - 24
+  const counts = new Map()
+
+  for (const a of agents) {
+    const type = a.type || 'general-purpose'
+
+    counts.set(type, (counts.get(type) ?? 0) + 1)
+  }
+
+  const types = [...counts].sort((a, b) => b[1] - a[1] || byName(a[0], b[0])).slice(0, MAX_TYPES)
+  let body = `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="${C.track}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 5"/>`
+  let x = left
+  let top = y + 6
+
+  for (const [type, count] of types) {
+    const label = fit(`${type} ×${count}`, 10, right - left - SPRITE.w - 6)
+    const width = SPRITE.w + 4 + textWidth(label, 10) + 14
+
+    if (x > left && x + width > right + 14) {
+      x = left
+      top += LEGEND_ROW
+    }
+    body +=
+      `<g transform="translate(${f(x)},${f(top)})" shape-rendering="crispEdges">${sprite(castOf(type), 'idleA')}</g>` +
+      text(x + SPRITE.w + 4, top + 16, label, { size: 10, fill: C.dim })
+    x += width
+  }
+
+  return { body, height: top + LEGEND_ROW - y }
 }
 
 /** コマ1: サブエージェント。実行中を上に、新しい順に並べる。 */
@@ -632,7 +714,7 @@ export const agentsKoma = (W, agents, at) => {
   const ctx = makeCtx()
   const running = agents.filter(a => a.status === 'running').sort((a, b) => b.startedAt - a.startedAt)
   const ended = agents.filter(a => a.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-  const shown = [...running, ...ended].slice(0, MAX_AGENTS)
+  const shown = agentTree(agents).slice(0, MAX_AGENTS)
   const more = agents.length - shown.length
   const done = ended.filter(a => a.status === 'done').length
   const failed = ended.length - done
@@ -645,8 +727,8 @@ export const agentsKoma = (W, agents, at) => {
     body += text(W / 2 - 4, TOP + 22, 'まだ誰も動いていない', { size: 11.5, fill: C.dim, anchor: 'middle' })
     y += 34
   }
-  shown.forEach((a, i) => {
-    const row = agentRow(ctx, W, y, a, at, i > 0)
+  shown.forEach(({ agent, depth, parent }, i) => {
+    const row = agentRow(ctx, W, y, agent, at, i > 0, depth, parent)
 
     body += row.body
     fx += row.fx
@@ -655,6 +737,12 @@ export const agentsKoma = (W, agents, at) => {
   if (more > 0) {
     body += text(W / 2 - 4, y + 12, `ほか ${more} 体`, { size: 10.5, fill: C.dim, anchor: 'middle' })
     y += 20
+  }
+  if (agents.length > 0) {
+    const legend = typeLegend(W, y, agents)
+
+    body += legend.body
+    y += legend.height
   }
 
   const H = y + 6 + 13
@@ -889,10 +977,11 @@ export const plainLines = (agents, files, root, at) => {
   const out = []
 
   out.push(`エージェント ${agents.length}`)
-  for (const a of agents.slice(-MAX_AGENTS).reverse()) {
+  for (const { agent: a, depth, parent } of agentTree(agents).slice(0, MAX_AGENTS)) {
     const state = a.status === 'running' ? `▸ ${a.doing || '考え中'}` : a.status === 'done' ? '完了' : '中断'
+    const kin = parent === undefined ? '' : `└ `
 
-    out.push(`  ${a.n}. ${a.description || a.type}  ${fmtTime((a.endedAt ?? at) - a.startedAt)}  ${a.tools}手  ${state}`)
+    out.push(`  ${'  '.repeat(depth)}${kin}${a.n}. ${a.description || a.type}  ${fmtTime((a.endedAt ?? at) - a.startedAt)}  ${a.tools}手  ${state}`)
   }
   out.push(`ファイル ${files.length}`)
   for (const row of treeRows([...files].sort((a, b) => b.at - a.at).slice(0, MAX_FILES), root)) {

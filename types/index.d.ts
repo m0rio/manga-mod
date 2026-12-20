@@ -4,6 +4,8 @@ export type AgentStatus = 'running' | 'done' | 'failed'
 export type AgentRun = {
   id: string
   agentId?: string
+  /** 起動した側のエージェントの agentId。メインが起動したものには無い。 */
+  parentAgentId?: string
   /** 起動した順の番号。ファイルの行の丸数字と対になる。 */
   n: number
   type: string
