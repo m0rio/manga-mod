@@ -164,7 +164,7 @@ const autoOpen = async ($: EngineInterface) => {
   void $.ui.open({ id: PANE, title: TITLE })
 }
 
-/** だれが触ったかの札。メインは「主」、サブエージェントは起動順の番号。 */
+/** だれが触ったかの札。メインは「主」（画面には出さない）、サブエージェントは起動順の番号。 */
 const labelOf = async ($: EngineInterface, agentId: string | undefined) => {
   if (agentId === undefined) {
     return MAIN

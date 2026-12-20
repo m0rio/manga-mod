@@ -81,8 +81,8 @@ test('書いたファイルと読んだファイルがコマに載り、最初�
 
   const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect((await terminal.find({ type: 'Text', text: /new\.ts/ }))?.text).toBe('    ★ new.ts  +5 −1  [主]')
-  expect((await terminal.find({ type: 'Text', text: /guide\.md/ }))?.text).toBe('    ○ guide.md  [主]')
+  expect((await terminal.find({ type: 'Text', text: /new\.ts/ }))?.text).toBe('    ★ new.ts  +5 −1')
+  expect((await terminal.find({ type: 'Text', text: /guide\.md/ }))?.text).toBe('    ○ guide.md')
   await terminal.unmount()
 })
 

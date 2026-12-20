@@ -30,7 +30,7 @@ export type FileTouch = {
   edits: number
   added: number
   removed: number
-  /** 触った者。'主' はメイン、数字は AgentRun.n。 */
+  /** 触った者。'主' はメイン（画面には出さない）、数字は AgentRun.n。 */
   by: string[]
   /** 最後に触った時刻。 */
   at: number

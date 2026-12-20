@@ -369,9 +369,12 @@ const sfx = (ctx, name, x, y, t, { size = 60, rot = -8, dur = 0.95, style = 'ink
 
 // ───────── 印 ─────────
 
+/** 札に出すのはサブエージェントの番号だけ。メイン（'主'）は、どの行にも付いて情報にならないので出さない。 */
+const subsOf = by => by.filter(label => label !== '主')
+
 /** 丸の中に番号。エージェントの行と、そのエージェントが触ったファイルの行を結ぶ。 */
 const numBadge = (cx, cy, label, r = 8) =>
-  `<circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="${label === '主' ? C.card : C.soft}" stroke="${C.ink}" stroke-width="1.5"/>` +
+  `<circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="${C.soft}" stroke="${C.ink}" stroke-width="1.5"/>` +
   text(cx, cy + r * 0.42, label, { size: r * 1.2, weight: 700, anchor: 'middle' })
 
 // ───────── キャラクター ─────────
@@ -676,7 +679,7 @@ export const treeRows = (files, root) => {
   for (const file of files) {
     const isInside = base !== '' && file.path.startsWith(`${base}/`)
     const segs = (isInside ? file.path.slice(base.length + 1) : file.path).split('/').filter(Boolean)
-    const dirs = isInside ? segs.slice(0, -1) : ['外']
+    const dirs = isInside ? segs.slice(0, -1) : ['outside']
     const name = isInside ? (segs.at(-1) ?? file.path) : segs.slice(-2).join('/') || file.path
     let node = tree
 
@@ -736,14 +739,15 @@ const fileRow = (ctx, W, y, row, at, hasWord) => {
   const file = row.file
   const t = (at - file.at) / 1000
   const isWrite = file.last === 'write'
-  const who = file.by.slice(-3)
+  const subs = subsOf(file.by)
+  const who = subs.slice(-3)
   let xr = right
 
   for (let i = who.length - 1; i >= 0; i--) {
     body += numBadge(xr - 7.5, cy, who[i], 7.5)
     xr -= 17
   }
-  if (file.by.length > who.length) {
+  if (subs.length > who.length) {
     body += text(xr, cy + 4, '…', { size: 11, fill: C.dim, anchor: 'end' })
     xr -= 12
   }
@@ -903,7 +907,10 @@ export const plainLines = (agents, files, root, at) => {
     const mark = file.state === 'read' ? '○' : file.state === 'edit' ? '◆' : '★'
     const delta = file.added + file.removed > 0 ? `  +${file.added} −${file.removed}` : ''
 
-    out.push(`${pad}${mark} ${row.name}${delta}  [${file.by.join(' ')}]`)
+    const subs = subsOf(file.by)
+    const by = subs.length > 0 ? `  [${subs.join(' ')}]` : ''
+
+    out.push(`${pad}${mark} ${row.name}${delta}${by}`)
   }
 
   return out
