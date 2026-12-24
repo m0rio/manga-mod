@@ -15,7 +15,9 @@ export declare function fmtTime(ms: number): string
 export declare function shortModel(model: string): string
 export declare function treeRows(files: readonly FileTouch[], root: string): TreeRow[]
 export declare function agentTree(agents: readonly AgentRun[]): { agent: AgentRun; depth: number; parent: AgentRun | undefined }[]
+export declare function trunksOf(rows: readonly { depth: number }[]): boolean[][]
+export declare function agentsPages(width: number, agents: readonly AgentRun[], at: number, isOpen?: boolean): { pages: Drawn[]; total: number; canFold: boolean }
 export declare function agentsKoma(width: number, agents: readonly AgentRun[], at: number): Drawn
 export declare function filesKoma(width: number, files: readonly FileTouch[], root: string, at: number): Drawn
 export declare function glance(width: number, agents: readonly AgentRun[], files: readonly FileTouch[]): Drawn
-export declare function plainLines(agents: readonly AgentRun[], files: readonly FileTouch[], root: string, at: number): string[]
+export declare function plainLines(agents: readonly AgentRun[], files: readonly FileTouch[], root: string, at: number, isOpen?: boolean): string[]

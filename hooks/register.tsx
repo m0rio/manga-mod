@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { AgentRun, FileTouch, Panel } from '../types'
-import { agentsKoma, filesKoma, glance, plainLines } from './draw.js'
+import { agentsPages, filesKoma, glance, plainLines } from './draw.js'
 import { makeColors } from './make-colors.js'
 
 // 漫画のコマで、サブエージェントの実行状況と、触ったファイルの編集状態を見せる。
@@ -440,12 +440,20 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
+    const { Box, Button, Text } = ui
     const list: AgentRun[] = await read($, agents)
     const touched: FileTouch[] = await read($, files)
     const current: Panel = await read($, panel)
     const shown: number = await read($, now)
     const at = Math.max(shown, latestOf(list, touched))
+    const isOpen = current.isExpanded === true
+    const fold = (total: number) => (
+      <Button
+        key="fold"
+        label={isOpen ? 'たたむ（7体まで）' : `すべて展開（${total}体）`}
+        onPress={() => update($, panel, prev => ({ ...prev, isExpanded: !isOpen }))}
+      />
+    )
 
     // ターミナルは絵を描けない。絵を持つ画面でだけ SVG のコマにする。
     if (e.surface !== 'terminal' && 'Svg' in ui) {
@@ -458,12 +466,15 @@ export const register: Register = on => {
         return <Svg key="glance" source={small.source} alt={small.alt} width={Math.min(width, 260)} height={small.height} />
       }
 
-      const top = agentsKoma(width, list, at)
+      const top = agentsPages(width, list, at, isOpen)
       const bottom = filesKoma(width, touched, current.root, at)
 
       return (
         <Box flexDirection="column">
-          <Svg key="agents" source={top.source} alt={top.alt} width={width} height={top.height} />
+          {top.pages.map((page, i) => (
+            <Svg key={`agents-${i}`} source={page.source} alt={page.alt} width={width} height={page.height} />
+          ))}
+          {top.canFold ? fold(top.total) : null}
           <Svg key="files" source={bottom.source} alt={bottom.alt} width={width} height={bottom.height} />
         </Box>
       )
@@ -471,9 +482,10 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        {plainLines(list, touched, current.root, at).map(line => (
+        {plainLines(list, touched, current.root, at, isOpen).map(line => (
           <Text>{line}</Text>
         ))}
+        {list.length > 7 ? fold(list.length) : null}
       </Box>
     )
   })

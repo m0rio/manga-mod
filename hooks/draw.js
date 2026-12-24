@@ -581,10 +581,17 @@ const koma = (ctx, W, H, title, summary, body, fx) => {
 
 const AGENT_ROW = 72
 const MAX_AGENTS = 7
+/** 「すべて展開」で載せる上限。これより多い分は「ほか N 体」と書く。 */
+const MAX_OPEN = 60
+/** 絵1枚に載せる行数。絵の大きさの上限（131,072 字）に収めるため、これを超えたら次の絵に続ける。 */
+const PAGE = 8
 const TOP = 46
 
 const INDENT = 18
-const MAX_DEPTH = 2
+const MAX_DEPTH = 4
+const ROOT_ROW = 26
+/** 段 k の縦の幹の位置。段 0 の幹は、根（メイン）から下りる。 */
+const trunkX = k => 11 + k * INDENT
 
 /** 親子の順に並べる。親のすぐ下に、その親が起動した子を置く。親が一覧に無い子は、いちばん上の段に置く。 */
 export const agentTree = agents => {
@@ -621,17 +628,46 @@ export const agentTree = agents => {
   return out
 }
 
-const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined) => {
+/** 木の線。行ごとに、段 0 から自分の段までの幹が、その行の下へ続くかを返す。続くのは、あとに同じ段の兄弟がいるとき。 */
+export const trunksOf = rows =>
+  rows.map((row, i) => {
+    const out = []
+
+    for (let k = 0; k <= row.depth; k++) {
+      const next = rows.slice(i + 1).find(later => later.depth <= k)
+
+      out.push(next !== undefined && next.depth === k)
+    }
+
+    return out
+  })
+
+/** 木の根。メイン（この会話）を小さな丸で置き、そこから段 0 の幹を下ろす。 */
+const rootRow = y =>
+  `<path d="M${f(trunkX(0))} ${f(y + 12)}V${f(y + ROOT_ROW)}" fill="none" stroke="${C.ink}" stroke-width="1.8" stroke-linecap="round"/>` +
+  `<circle cx="${f(trunkX(0))}" cy="${f(y + 12)}" r="5" fill="${C.ink}"/>` +
+  text(trunkX(0) + 12, y + 16, 'メイン', { size: 11.5, weight: 700 }) +
+  text(trunkX(0) + 12 + textWidth('メイン', 11.5) + 6, y + 16, 'この会話', { size: 10, fill: C.dim })
+
+const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined, trunks = []) => {
   const cy = y + AGENT_ROW / 2
   const left = 18
   const right = W - 24
-  const sx = 14 + depth * INDENT
-  const tx = 90 + depth * INDENT
-  const elbowX = left + 4 + (depth - 1) * INDENT
-  const elbow =
-    depth > 0
-      ? `<path d="M${f(elbowX)} ${f(y + 4)}V${f(cy)}H${f(elbowX + 9)}" fill="none" stroke="${C.ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
-      : ''
+  const sx = 16 + depth * INDENT
+  const tx = sx + 76
+  let lines = ''
+
+  for (let k = 0; k < depth; k++) {
+    if (trunks[k]) {
+      lines += `M${f(trunkX(k))} ${f(y)}V${f(y + AGENT_ROW)}`
+    }
+  }
+  lines += `M${f(trunkX(depth))} ${f(y)}V${f(cy)}H${f(trunkX(depth) + 9)}`
+  if (trunks[depth]) {
+    lines += `M${f(trunkX(depth))} ${f(cy)}V${f(y + AGENT_ROW)}`
+  }
+
+  const elbow = `<path d="${lines}" fill="none" stroke="${C.ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
   const kin = parent === undefined ? '' : `${parent.n}の子 ・ `
   const isRunning = a.status === 'running'
   const born = (at - a.startedAt) / 1000
@@ -664,7 +700,7 @@ const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined) => {
 
   return {
     body:
-      (hasRule ? `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="${C.track}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 5"/>` : '') +
+      (hasRule ? `<line x1="${f(tx)}" y1="${y}" x2="${right}" y2="${y}" stroke="${C.track}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 5"/>` : '') +
       elbow +
       words +
       who.body,
@@ -709,50 +745,65 @@ const typeLegend = (W, y, agents) => {
   return { body, height: top + LEGEND_ROW - y }
 }
 
-/** コマ1: サブエージェント。実行中を上に、新しい順に並べる。 */
-export const agentsKoma = (W, agents, at) => {
-  const ctx = makeCtx()
-  const running = agents.filter(a => a.status === 'running').sort((a, b) => b.startedAt - a.startedAt)
-  const ended = agents.filter(a => a.status !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-  const shown = agentTree(agents).slice(0, MAX_AGENTS)
-  const more = agents.length - shown.length
+/**
+ * コマ1: サブエージェント。メインを根にした木で、親のすぐ下に子を並べる。実行中を上に、新しい順。
+ * たたんだときは MAX_AGENTS 体まで。展開したときは PAGE 体ごとに絵を分けて続ける。
+ */
+export const agentsPages = (W, agents, at, isOpen = false) => {
+  const running = agents.filter(a => a.status === 'running')
+  const ended = agents.filter(a => a.status !== 'running')
+  const rows = agentTree(agents).slice(0, isOpen ? MAX_OPEN : MAX_AGENTS)
+  const trunks = trunksOf(rows)
+  const more = agents.length - rows.length
   const done = ended.filter(a => a.status === 'done').length
   const failed = ended.length - done
   const summary = [`実行中 ${running.length}`, `完了 ${done}`, ...(failed > 0 ? [`中断 ${failed}`] : [])].join(' ・ ')
-  let body = ''
-  let fx = ''
-  let y = TOP
+  const count = Math.max(1, Math.ceil(rows.length / PAGE))
+  const pages = []
 
-  if (shown.length === 0) {
-    body += text(W / 2 - 4, TOP + 22, 'まだ誰も動いていない', { size: 11.5, fill: C.dim, anchor: 'middle' })
-    y += 34
+  for (let p = 0; p < count; p++) {
+    const ctx = makeCtx()
+    const isLast = p === count - 1
+    let body = ''
+    let fx = ''
+    let y = TOP
+
+    if (rows.length === 0) {
+      body += text(W / 2 - 4, TOP + 22, 'まだ誰も動いていない', { size: 11.5, fill: C.dim, anchor: 'middle' })
+      y += 34
+    } else if (p === 0) {
+      body += rootRow(y)
+      y += ROOT_ROW
+    }
+    rows.slice(p * PAGE, (p + 1) * PAGE).forEach(({ agent, depth, parent }, i) => {
+      const row = agentRow(ctx, W, y, agent, at, i > 0, depth, parent, trunks[p * PAGE + i])
+
+      body += row.body
+      fx += row.fx
+      y += AGENT_ROW
+    })
+    if (isLast && more > 0) {
+      body += text(W / 2 - 4, y + 12, `ほか ${more} 体`, { size: 10.5, fill: C.dim, anchor: 'middle' })
+      y += 20
+    }
+    if (isLast && agents.length > 0) {
+      const legend = typeLegend(W, y, agents)
+
+      body += legend.body
+      y += legend.height
+    }
+
+    const H = y + 6 + 13
+    const title = p === 0 ? 'エージェント' : `エージェント つづき ${p + 1}/${count}`
+
+    pages.push({ source: koma(ctx, W, H, title, summary, body, fx), height: H, alt: `${title}: ${summary}` })
   }
-  shown.forEach(({ agent, depth, parent }, i) => {
-    const row = agentRow(ctx, W, y, agent, at, i > 0, depth, parent)
 
-    body += row.body
-    fx += row.fx
-    y += AGENT_ROW
-  })
-  if (more > 0) {
-    body += text(W / 2 - 4, y + 12, `ほか ${more} 体`, { size: 10.5, fill: C.dim, anchor: 'middle' })
-    y += 20
-  }
-  if (agents.length > 0) {
-    const legend = typeLegend(W, y, agents)
-
-    body += legend.body
-    y += legend.height
-  }
-
-  const H = y + 6 + 13
-
-  return {
-    source: koma(ctx, W, H, 'エージェント', summary, body, fx),
-    height: H,
-    alt: `エージェント: ${summary}`,
-  }
+  return { pages, total: agents.length, canFold: agents.length > MAX_AGENTS }
 }
+
+/** たたんだときの1枚。 */
+export const agentsKoma = (W, agents, at) => agentsPages(W, agents, at).pages[0]
 
 const FILE_ROW = 24
 const MAX_FILES = 30
@@ -973,15 +1024,24 @@ export const glance = (W, agents, files) => {
 }
 
 /** 絵を描けない画面（ターミナル）用の、文字だけの行。 */
-export const plainLines = (agents, files, root, at) => {
+export const plainLines = (agents, files, root, at, isOpen = false) => {
   const out = []
 
   out.push(`エージェント ${agents.length}`)
-  for (const { agent: a, depth, parent } of agentTree(agents).slice(0, MAX_AGENTS)) {
-    const state = a.status === 'running' ? `▸ ${a.doing || '考え中'}` : a.status === 'done' ? '完了' : '中断'
-    const kin = parent === undefined ? '' : `└ `
+  const rows = agentTree(agents).slice(0, isOpen ? MAX_OPEN : MAX_AGENTS)
+  const trunks = trunksOf(rows)
 
-    out.push(`  ${'  '.repeat(depth)}${kin}${a.n}. ${a.description || a.type}  ${fmtTime((a.endedAt ?? at) - a.startedAt)}  ${a.tools}手  ${state}`)
+  if (rows.length > 0) {
+    out.push('  ● メイン')
+  }
+  rows.forEach(({ agent: a, depth }, i) => {
+    const state = a.status === 'running' ? `▸ ${a.doing || '考え中'}` : a.status === 'done' ? '完了' : '中断'
+    const stem = trunks[i].map((goesOn, k) => (k < depth ? (goesOn ? '│ ' : '  ') : goesOn ? '├ ' : '└ ')).join('')
+
+    out.push(`  ${stem}${a.n}. ${a.description || a.type}  ${fmtTime((a.endedAt ?? at) - a.startedAt)}  ${a.tools}手  ${state}`)
+  })
+  if (agents.length > rows.length) {
+    out.push(`  ほか ${agents.length - rows.length} 体`)
   }
   out.push(`ファイル ${files.length}`)
   for (const row of treeRows([...files].sort((a, b) => b.at - a.at).slice(0, MAX_FILES), root)) {

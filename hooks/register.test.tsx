@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { CAST, castOf, gridOf, SPRITE } from './chars.js'
-import { agentsKoma, agentTree, plainLines } from './draw.js'
+import { agentsKoma, agentsPages, agentTree, plainLines, trunksOf } from './draw.js'
 import type { AgentRun } from '../types'
 
 const PANE = {
@@ -218,14 +218,16 @@ test('子は起動した親のすぐ下に並び、同時に起動しても番�
   await $.agent.spawn({ prompt: 'go', description: '孫', subagentType: 'Explore', parentAgentId: 'agent-1' } as never)
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const rows = (await pane.findAll({ type: 'Text' })).map(node => String(node.text)).filter(line => /^\s+(└ )?\d+\. /.test(line))
+  const rows = (await pane.findAll({ type: 'Text' })).map(node => String(node.text)).filter(line => /^\s+[│├└ ]*\d+\. /.test(line))
 
   // 番号は 1 から 4 まで、どれも1回ずつ。
   expect(rows.map(line => line.match(/(\d+)\. /)?.[1]).sort()).toEqual(['1', '2', '3', '4'])
-  // 孫は、起動した agent-1 の行のすぐ下に、字下げして出る。
+  // 孫は、起動した agent-1 の行のすぐ下に、木の線で一段下げて出る。
   const child = rows.findIndex(line => line.includes('孫'))
 
-  expect(rows[child]).toMatch(/^ {4}└ 4\. 孫/)
+  expect(rows[child]).toMatch(/^ {2}│ └ 4\. 孫/)
+  expect(rows[child - 1]).toMatch(/^ {2}├ \d+\. 一/)
+  expect(rows.at(-1)).toMatch(/^ {2}└ /)
   expect(rows[child - 1]).toContain('一')
   await pane.unmount()
 })
@@ -250,4 +252,56 @@ test('親が一覧に無い子や、輪になった親子も、落とさずに�
   expect(tree.map(row => row.agent.n).sort()).toEqual([1, 2, 3])
   expect(tree.find(row => row.agent.n === 1)?.depth).toBe(0)
   expect(plainLines(list, [], '/work', 10).filter(line => /\d+\. /.test(line))).toHaveLength(3)
+})
+
+test('木の線は兄弟が続く間だけ下へ延び、展開すると全員が絵を分けて載る', async ($, on) => {
+  // 段の並び 0,1,1,0 では、最初の子の幹は続き、最後の子と最後の親の幹は止まる。
+  expect(trunksOf([{ depth: 0 }, { depth: 1 }, { depth: 1 }, { depth: 0 }])).toEqual([[true], [true, true], [true, false], [false]])
+
+  const at = 5_000_000
+  const list = Array.from({ length: 20 }, (_, i): AgentRun => ({
+    id: `a${i + 1}`,
+    agentId: `a${i + 1}`,
+    n: i + 1,
+    type: 'general-purpose',
+    description: `仕事 ${i + 1}`,
+    model: 'claude-opus-5-5',
+    status: 'running',
+    startedAt: at - 50 - i,
+    struckAt: at - 50,
+    tools: 1,
+    doing: '',
+    ...(i % 3 === 1 ? { parentAgentId: `a${i}` } : {}),
+  }))
+  const folded = agentsPages(344, list, at)
+  const open = agentsPages(344, list, at, true)
+
+  expect(folded.pages).toHaveLength(1)
+  expect(folded.canFold).toBe(true)
+  expect(folded.pages[0]?.source).toContain('ほか 13 体')
+  expect(folded.pages[0]?.source).toContain('メイン')
+  // 20体は 8体ごとに3枚。どの絵も大きさの上限に収まり、「ほか」は出ない。
+  expect(open.pages).toHaveLength(3)
+  expect(open.pages.every(page => page.source.length < 131_072)).toBe(true)
+  expect(open.pages.map(page => page.source).join('')).not.toContain('ほか ')
+  expect(plainLines(list, [], '/work', at, true).filter(line => /\d+\. 仕事/.test(line))).toHaveLength(20)
+
+  // パネルのボタンで、たたむ・展開を切り替える。
+  world(on)
+
+  let born = 0
+
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `agent-${++born}` }))
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 9; i++) {
+    await $.agent.spawn({ prompt: 'go', description: `隊 ${i}`, subagentType: 'general-purpose' } as never)
+  }
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const count = async () => (await pane.findAll({ type: 'Text' })).filter(node => /\d+\. 隊/.test(String(node.text))).length
+
+  expect(await count()).toBe(7)
+  await pane.press({ key: 'fold' })
+  expect(await count()).toBe(9)
+  await pane.unmount()
 })

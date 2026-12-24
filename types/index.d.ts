@@ -49,6 +49,8 @@ export type Panel = {
   root: string
   /** 次のエージェントに振る番号の元。 */
   seq: number
+  /** エージェントの木を、7体でたたまずにすべて見せるか。無いときはたたむ。 */
+  isExpanded?: boolean
 }
 
 declare module 'claude-code' {
