@@ -1,5 +1,7 @@
 # manga-mod
 
+> A side panel (mod) for Claude Code that shows your subagents and touched files as manga panels. The rest of this README is in Japanese.
+
 漫画のコマで、Claude Code の動きを見せるサイドパネル。配色（白い紙、墨、すみれ色の線、ピンクの差し色）も一緒に入る。
 
 | コマ | 載せるもの |
@@ -62,13 +64,13 @@ OS の「視差効果を減らす」が有効なら、効果は出ず、状態�
 
 ## 入れ方
 
-ターミナルの Claude Code のプロンプトで打つ。リポジトリは private なので、GitHub で読める人だけが入れられる。
+| どこから | やり方 |
+|---|---|
+| ターミナルの Claude Code のプロンプト | `/plugin install manga-mod --marketplace m0rio/manga-mod` |
+| シェル | `claude plugin install manga-mod --marketplace m0rio/manga-mod` |
+| デスクトップアプリ | 入力欄の横の + → Plugins → Add marketplace に `m0rio/manga-mod` → Add plugin |
 
-```
-/plugin install manga-mod --marketplace m0rio/manga-mod
-```
-
-`y` でマーケットを足し、範囲を選ぶ。
+ターミナルでは、`y` でマーケットを足し、範囲を選ぶ。
 
 ## 使い方
 
@@ -79,6 +81,39 @@ OS の「視差効果を減らす」が有効なら、効果は出ず、状態�
 
 - Bash 経由のファイル変更（`sed -i`、`git checkout` など）。Read、Edit、Write、NotebookEdit の呼び出しだけを数える。
 - 進捗の割合。分からない割合を棒にはしない。
+
+## 中身
+
+| 場所 | 役目 |
+|---|---|
+| `.claude-plugin/` | mod の名前と版（`plugin.json`）、入れるためのマーケット（`marketplace.json`） |
+| `hooks/register.tsx` | 出来事を記録して、描き直しを頼む。配色もここで決める |
+| `hooks/draw.js` | コマの絵を SVG に組み立てる |
+| `hooks/chars.js` | キャラクターを部品から組み立てる |
+| `hooks/words.js` | 描き文字のパス（Sakuga VFX から） |
+| `hooks/make-colors.js` | 配色を作る（Claude Code の mod 作成キットの生成物。手を入れない） |
+| `hooks/register.test.tsx` | テスト |
+| `types/index.d.ts` | `$.state` に置く値の型 |
+| `docs/` | README の画像 |
+
+## 開発
+
+手もとのフォルダから読み込んで試す。
+
+```
+claude --plugin-dir .
+```
+
+検証とテスト。
+
+```
+claude plugin validate .
+claude plugin test .
+```
+
+## ライセンス
+
+[MIT](LICENSE)。`hooks/words.js` と `hooks/make-colors.js` は出どころが別で、[NOTICE.md](NOTICE.md) に書いた。
 
 ## 借りたもの
 

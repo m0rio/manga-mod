@@ -28,6 +28,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## make-colors.js
+
+`hooks/make-colors.js` と `hooks/make-colors.d.ts` は、Claude Code（Anthropic）の mod 作成キットに付いてくる配色の生成コード。
+mod の `hooks` フォルダに写して使う決まりのファイルで、手を入れずにそのまま置いている。
+このリポジトリの MIT License（[LICENSE](LICENSE)）の対象ではない。
+
 ## 参考にした mods・ライブラリ
 
 仕組みの参考にした。コードも絵も写していない。

@@ -6,5 +6,8 @@
   "license": "MIT",
   "author": {
     "name": "m0rio"
-  }
+  },
+  "homepage": "https://github.com/m0rio/manga-mod",
+  "repository": "https://github.com/m0rio/manga-mod",
+  "keywords": ["mod", "pane", "subagents", "theme", "manga"]
 }
