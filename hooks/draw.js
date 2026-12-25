@@ -7,12 +7,12 @@
 // - 効果は薄れて消えず、縮んで消える。
 // - 静止時は無地。動くのは、出来事の直後と、実行中の印だけ。
 // - 描き文字は1つの出来事に1語まで。
-// - キャラクターだけはドット絵で、色も自由。ポーズは滑らかにつながず、コマを切り替えて見せる。
+// - キャラクターだけは色も自由（輪郭は墨、面はベタ塗り）。ポーズは滑らかにつながず、コマを切り替えて見せる。
 //
 // 時間の扱い: 画像は1秒ごとに描き直される。動きを「出来事から t 秒たった所」から
 // 再生するため、どのアニメーションにも負の遅延（-t 秒）を付ける。
 
-import { SPRITE, castOf, sprite } from './chars.js'
+import { CAST, STAGE, castOf, emblem, figure, headDefs, hitPoint, lookOf, weaponOf } from './chars.js'
 import { WORDS } from './words.js'
 
 const TAU = Math.PI * 2
@@ -50,13 +50,12 @@ const CSS = `text{font-family:${FONT}}
 @keyframes mm-lift{0%{transform:translateY(0) scale(1)}100%{transform:translateY(-9px) scale(0)}}
 @keyframes mm-wob{0%,100%{transform:scale(.86)}50%{transform:scale(1.14)}}
 @keyframes mm-on{from,to{opacity:1}}
-@keyframes mm-off{from,to{opacity:0}}
 @keyframes mm-ab{0%,49.9%{opacity:1}50%,100%{opacity:0}}
 @keyframes mm-ba{0%,49.9%{opacity:0}50%,100%{opacity:1}}
-@keyframes mm-dive{from{transform:translate(-16px,-46px)}to{transform:translate(0,0)}}
+@keyframes mm-dive{from{transform:translate(-14px,-30px)}to{transform:translate(0,0)}}
 @keyframes mm-lunge{0%{transform:translateX(-4px)}35%{transform:translateX(3px)}100%{transform:translateX(0)}}
 @keyframes mm-hop{0%,100%{transform:translateY(0)}30%{transform:translateY(-9px)}60%{transform:translateY(0)}78%{transform:translateY(-3px)}}
-@media (prefers-reduced-motion:reduce){.fx{display:none}*{animation:none!important}}`
+@media (prefers-reduced-motion:reduce){.fx{display:none}*{animation:none!important}.rm{opacity:1!important}}`
 
 // ───────── 小道具 ─────────
 
@@ -379,24 +378,29 @@ const numBadge = (cx, cy, label, r = 8) =>
 
 // ───────── キャラクター ─────────
 
-const PX = SPRITE.scale
 /** 飛び込んでから着地するまでと、着地のしゃがみが終わるまで（秒）。 */
 const LAND = 0.3
 const ENTER = 0.5
 /** 振りかぶりが終わって当たるまでと、一撃が終わるまで（秒）。 */
 const CONTACT = 0.12
-const STRIKE = 0.45
+const STRIKE = 0.6
 /** 斬られてから倒れるまで（秒）。 */
 const FALL = 0.2
-
-const frame = (cast, pose) => `<g transform="scale(${PX})" shape-rendering="crispEdges">${sprite(cast, pose)}</g>`
+/** 闘気が立つまでのツールの回数。2段目は色が変わる。 */
+const AURA = [15, 40]
 
 /** 出来事から t0〜t1 秒の間だけ見せる。それ以外は消えている。more は一緒に掛ける動き。 */
 const during = (t, t0, t1, inner, more = '') =>
   t >= t1 ? '' : `<g style="opacity:0;animation:mm-on ${(t1 - t0).toFixed(2)}s linear ${(t0 - t).toFixed(2)}s${more === '' ? '' : `,${more}`}">${inner}</g>`
 
-/** 出来事から span 秒の間だけ隠す。 */
-const hideFor = (t, span, inner) => `<g style="animation:mm-off ${span}s linear ${(-t).toFixed(2)}s">${inner}</g>`
+/**
+ * 出来事から t0 秒たったら見せて、そのまま次に描き直されるまで残す。more は一緒に掛ける動き。
+ * 動きを減らす設定のときは、はじめから見せる（rm）。
+ */
+const after = (t, t0, inner, more = '') =>
+  t >= t0
+    ? `<g${more === '' ? '' : ` style="animation:${more}"`}>${inner}</g>`
+    : `<g class="rm" style="opacity:0;animation:mm-on 1s linear ${(t0 - t).toFixed(2)}s forwards${more === '' ? '' : `,${more}`}">${inner}</g>`
 
 /** 2コマを交互に見せる。 */
 const flip = (dur, at, first, second) => {
@@ -426,100 +430,158 @@ const stateBadge = (x, y, status, t) => {
   return ring + `<path d="M${f(x - 3.2)},${f(y - 3.2)}l6.4,6.4M${f(x + 3.2)},${f(y - 3.2)}l-6.4,6.4" fill="none" stroke="${C.bad}" stroke-width="2.4" stroke-linecap="round"/>`
 }
 
-/** 当たった所に出す小さな効果。型ごとに変える。 */
-const hitSpark = (cast, x, y, t, seed) => {
-  if (cast === 'blade' || cast === 'scout') {
-    return slash(x - 9, y, t, { len: 24, ang: -0.5, thick: 6, dur: 0.4 }) + ticks(x - 4, y, t, { n: 2, r: 8, len: 6, dir: -0.5 })
+/** 当たった所に出す小さな効果。武器ごとに変える。 */
+const hitSpark = (weapon, x, y, t, seed) => {
+  if (weapon === 'katana' || weapon === 'kunai' || weapon === 'sword' || weapon === 'spear') {
+    return slash(x - 10, y, t, { len: 30, ang: -0.5, thick: 7, dur: 0.42 }) + ticks(x - 4, y, t, { n: 2, r: 8, len: 6, dir: -0.5 })
   }
-  if (cast === 'tactician' || cast === 'sage') {
-    return kira(x + 2, y - 2, t, { r: 10, dur: 0.45 }) + ticks(x, y, t, { n: 2, r: 9, len: 6, dir: -0.4 })
+  if (weapon === 'fan' || weapon === 'book' || weapon === 'staff') {
+    return kira(x + 1, y - 2, t, { r: 11, dur: 0.46 }) + kira(x - 9, y - 12, t - 0.08, { r: 6, dur: 0.4 }) + ticks(x, y, t, { n: 2, r: 9, len: 6, dir: -0.4 })
+  }
+  if (weapon === 'bow') {
+    // 矢が飛んで、当たった所が光る
+    const arrow = `<path d="M-14,-.8h11v-1.8l5,2.6l-5,2.6v-1.8h-11Z" fill="${C.card}" stroke="${C.ink}" stroke-width="1.2" stroke-linejoin="round"/>`
+
+    return (
+      (t < 0.16 ? `<g transform="translate(${f(x - 20)},${f(y)})"><g style="--dx:22px;--dy:0px;${anim('mm-drift', 0.14, t)}">${arrow}</g></g>` : '') +
+      during(t, 0.12, 0.6, kira(x + 4, y, t - 0.12, { r: 9, dur: 0.4 }) + ticks(x + 2, y, t - 0.12, { n: 3, r: 7, len: 6, dir: 0, fan: 0.7 }))
+    )
   }
 
-  return burst(x + 1, y, t, { seed, r: 9, spikes: 8, dur: 0.4 }) + ticks(x, y, t, { n: 3, r: 9, len: 6, dir: -0.2, fan: 0.6 })
+  return burst(x, y, t, { seed, r: weapon === 'hammer' ? 13 : 10, spikes: 8, dur: 0.42 }) + ticks(x, y, t, { n: 3, r: 10, len: 6, dir: -0.2, fan: 0.6 })
+}
+
+/** 闘気。たくさん働いたエージェントの背に立つ、炎の形。2つの形を交互に見せて、ゆらめかせる。 */
+const aura = (x, floor, seed, level, at) => {
+  const flame = (salt, grow, fill) => {
+    const rand = rng(`${seed}${salt}`)
+    const n = 6
+    const rx = 26 * grow
+    const ry = 58 * grow
+    const cy = floor - ry * 0.4
+    const on = (t, k) => [x + Math.cos(Math.PI * (1 + t)) * rx * k, floor + Math.sin(Math.PI * (1 + t)) * ry * k]
+    // 炎の舌: ふくらんで立ち上がり、えぐれて戻る
+    const bend = (p, q, k) => {
+      const mx = (p[0] + q[0]) / 2
+      const my = (p[1] + q[1]) / 2
+      const d = Math.hypot(mx - x, my - cy) || 1
+
+      return `Q${f(mx + ((mx - x) / d) * k)},${f(my + ((my - cy) / d) * k)} ${f(q[0])},${f(q[1])}`
+    }
+    let from = [x - rx, floor]
+    let d = `M${f(from[0])},${f(from[1])}`
+
+    for (let i = 0; i < n; i++) {
+      const tip = on((i + 0.5) / n + rand(-0.03, 0.03), rand(1, 1.2))
+      const to = i === n - 1 ? [x + rx, floor] : on((i + 1) / n, 0.8)
+
+      tip[1] -= 5
+      d += bend(from, tip, 4) + bend(tip, to, -3)
+      from = to
+    }
+
+    return `<path d="${d}Z" fill="${fill}"/>`
+  }
+  const shape = salt => (level > 1 ? flame(`${salt}o`, 1.12, C.acc) : '') + flame(salt, 1, C.soft) + flame(`${salt}i`, 0.72, C.card)
+
+  return flip(0.36, at, shape('a'), shape('b'))
 }
 
 /**
  * サブエージェント1体。状態ごとのポーズと、出来事の直後の演技。
  * 起動: 飛び込んで着地する。実行中: 構えて弾む。ツールを呼ぶたび: 振りかぶって当てる。
  * 完了: 拳を突き上げる。中断: のけぞって倒れる。
+ * isLite のときは、絵を1コマだけにして、効果を付けない（絵の大きさの上限に収めるため）。
  */
-const actor = (ctx, x, y, a, at) => {
-  const cast = castOf(a.type)
+const actor = (ctx, x, y, a, at, isLite = false) => {
+  const look = lookOf(a.type, a.n)
+  const id = `mm-c${ctx.ids++}`
+  const weapon = weaponOf(look.cast)
   const born = (at - a.startedAt) / 1000
   const hit = a.struckAt === undefined ? -1 : (at - a.struckAt) / 1000
   const ended = a.endedAt === undefined ? -1 : (at - a.endedAt) / 1000
-  const midX = x + 9.5 * PX
-  const floor = y + 21.8 * PX
-  const handX = x + 21 * PX
-  const handY = y + 13.5 * PX
+  const midX = x + STAGE.ox
+  const floor = y + STAGE.floor
+  const [hx, hy] = hitPoint(look.cast)
+  const frame = (pose, sway = 0) => figure(look, pose, id, sway)
   let pose = ''
   let under = ''
   let fx = ''
 
+  ctx.defs.push(headDefs(look, id))
+
   if (a.status === 'running') {
-    const idle = flip(0.8, at, frame(cast, 'idleA'), frame(cast, 'idleB'))
+    const level = a.tools >= AURA[1] ? 2 : a.tools >= AURA[0] ? 1 : 0
 
-    if (born >= 0 && born < ENTER) {
-      pose =
-        hideFor(born, ENTER, idle) +
-        during(born, 0, LAND, frame(cast, 'jump'), `mm-dive ${LAND}s cubic-bezier(.5,0,.9,.6) ${(-born).toFixed(2)}s both`) +
-        during(born, LAND, ENTER, frame(cast, 'idleB'))
-    } else if (hit >= 0 && hit < STRIKE) {
-      pose =
-        hideFor(hit, STRIKE, idle) +
-        during(hit, 0, CONTACT, frame(cast, 'windup')) +
-        during(hit, CONTACT, STRIKE, frame(cast, 'strike'), `mm-lunge ${STRIKE - CONTACT}s ease-out ${(CONTACT - hit).toFixed(2)}s both`)
-      fx += during(hit, CONTACT, CONTACT + 0.5, hitSpark(cast, handX, handY, hit - CONTACT, `${a.id}${a.tools}`))
+    if (isLite) {
+      pose = frame('idleA')
     } else {
-      pose = idle
-    }
-    // 足もとから舞い上がる小石。動いている印。
-    for (let i = 0; i < 3; i++) {
-      under += place(
-        x + (5 + i * 5) * PX,
-        floor - 1,
-        loop('mm-lift', 1.1, at + i * 370, 'ease-in'),
-        `<path d="M-2,-1L0,-2.2L2.2,-0.6L1.2,1.8L-1.6,1.6Z" fill="${C.card}" stroke="${C.line}" stroke-width="1.1" stroke-linejoin="round"/>`,
-      )
-    }
-    if (born >= 0 && born < LAND + 1.1) {
-      const t = born - LAND
+      // 絵の大きさを抑えるため、1体が同時に持つコマは2つまでにする。
+      if (born >= 0 && born < ENTER) {
+        // 飛び込んで、着地の沈みで止まる。次に描き直されると、構えに戻る。
+        pose =
+          during(born, 0, LAND, frame('jump'), `mm-dive ${LAND}s cubic-bezier(.5,0,.9,.6) ${(-born).toFixed(2)}s both`) + after(born, LAND, frame('idleB', 1))
+      } else if (hit >= 0 && hit < STRIKE) {
+        // 振りかぶって、当てた姿で止まる。次に描き直されると、構えに戻る。
+        pose =
+          during(hit, 0, CONTACT, frame('windup')) +
+          after(hit, CONTACT, frame('strike'), `mm-lunge ${STRIKE - CONTACT}s ease-out ${(CONTACT - hit).toFixed(2)}s both`)
+        fx +=
+          during(hit, CONTACT, CONTACT + 0.62, hitSpark(weapon, midX + hx, floor + hy, hit - CONTACT, `${a.id}${a.tools}`)) +
+          during(hit, CONTACT, STRIKE, lines(midX - 16, floor - 34, hit - CONTACT, { seed: `${a.id}s${a.tools}`, n: 4, len: 22, spread: 16, dur: 0.34, dir: -1 }))
+      } else {
+        pose = flip(0.8, at, frame('idleA'), frame('idleB', 1))
+      }
+      if (level > 0) {
+        under += `<g class="fx aura${level}">${aura(midX - 1, floor, a.id, level, at)}</g>`
+      }
+      // 足もとから舞い上がる小石。動いている印。
+      for (let i = 0; i < 3; i++) {
+        under += place(
+          midX - 16 + i * 16,
+          floor - 1,
+          loop('mm-lift', 1.1, at + i * 370, 'ease-in'),
+          `<path d="M-2,-1L0,-2.2L2.2,-0.6L1.2,1.8L-1.6,1.6Z" fill="${C.card}" stroke="${C.line}" stroke-width="1.1" stroke-linejoin="round"/>`,
+        )
+      }
+      if (born >= 0 && born < LAND + 1.1) {
+        const t = born - LAND
 
-      fx += during(
-        born,
-        LAND,
-        LAND + 1.1,
-        puff(ctx, midX - 16, floor - 2, t, { seed: `${a.id}a`, size: 6, dx: -12, dy: -7, dur: 0.7 }) +
-          puff(ctx, midX + 16, floor - 3, t, { seed: `${a.id}b`, size: 5, dx: 14, dy: -8, dur: 0.75 }) +
-          ticks(midX + 16, y + 20, t, { dir: -0.7, r: 10 }),
-      )
+        fx += during(
+          born,
+          LAND,
+          LAND + 1.1,
+          puff(ctx, midX - 18, floor - 2, t, { seed: `${a.id}a`, size: 6, dx: -12, dy: -7, dur: 0.7 }) +
+            puff(ctx, midX + 18, floor - 3, t, { seed: `${a.id}b`, size: 5, dx: 14, dy: -8, dur: 0.75 }) +
+            ticks(midX + 18, floor - 56, t, { dir: -0.7, r: 10 }),
+        )
+      }
     }
   } else if (a.status === 'done') {
-    const isFresh = ended >= 0 && ended < 1.2
+    const isFresh = !isLite && ended >= 0 && ended < 1.2
 
     if (isFresh) {
-      under += `<g class="fx">${burst(midX, y + 12 * PX, ended, { seed: a.id, r: 25 })}</g>`
-      fx += ticks(midX - 6, y + 10 * PX, ended, { n: 4, dir: -2.3, r: 22, len: 9, fan: 0.45 })
+      under += `<g class="fx">${burst(midX, floor - 40, ended, { seed: a.id, r: 27 })}</g>`
+      fx += ticks(midX - 8, floor - 46, ended, { n: 4, dir: -2.3, r: 24, len: 9, fan: 0.45 }) + during(ended, 0.1, 0.8, kira(midX + 22, floor - 62, ended - 0.1, { r: 7, dur: 0.5 }))
     }
-    pose = isFresh ? `<g style="${anim('mm-hop', 0.5, ended, 'ease-out')}">${frame(cast, 'cheer')}</g>` : frame(cast, 'cheer')
+    pose = isFresh ? `<g style="${anim('mm-hop', 0.5, ended, 'ease-out')}">${frame('cheer')}</g>` : frame('cheer')
   } else {
-    const isFresh = ended >= 0 && ended < FALL
+    const isFresh = !isLite && ended >= 0 && ended < FALL
 
-    pose = isFresh ? hideFor(ended, FALL, frame(cast, 'down')) + during(ended, 0, FALL, frame(cast, 'windup')) : frame(cast, 'down')
-    if (ended >= 0 && ended < 0.8) {
-      fx += slash(midX + 4, y + 11 * PX, ended, { len: 52, ang: -0.5, col: C.bad, thick: 9 })
+    pose = isFresh ? during(ended, 0, FALL, frame('windup')) + after(ended, FALL, frame('down')) : frame('down')
+    if (!isLite && ended >= 0 && ended < 0.8) {
+      fx += slash(midX + 4, floor - 36, ended, { len: 56, ang: -0.5, col: C.bad, thick: 9 })
     }
   }
 
-  const shadowX = a.status === 'failed' ? x + 12 * PX : midX
-  const shadowR = a.status === 'failed' ? 33 : 19
+  const isDown = a.status === 'failed'
 
   return {
     body:
-      `<ellipse cx="${f(shadowX)}" cy="${f(floor)}" rx="${shadowR}" ry="3.2" fill="${C.soft}"/>` +
+      `<ellipse cx="${f(isDown ? midX + 8 : midX)}" cy="${f(floor)}" rx="${isDown ? 38 : 21}" ry="3.4" fill="${C.soft}"/>` +
       under +
-      `<g transform="translate(${f(x)},${f(y)})">${pose}</g>` +
-      (a.status === 'running' ? '' : a.status === 'done' ? stateBadge(x + 18.5 * PX, y + 19 * PX, a.status, ended) : stateBadge(x + 20.5 * PX, y + 14 * PX, a.status, ended)),
+      `<g transform="translate(${f(midX)},${f(floor)})">${pose}</g>` +
+      (a.status === 'running' ? '' : stateBadge(x + STAGE.w - 12, isDown ? floor - 24 : floor - 9, a.status, ended)),
     fx,
   }
 }
@@ -579,15 +641,17 @@ const koma = (ctx, W, H, title, summary, body, fx) => {
   )
 }
 
-const AGENT_ROW = 72
+const AGENT_ROW = STAGE.h + 4
 const MAX_AGENTS = 7
 /** 「すべて展開」で載せる上限。これより多い分は「ほか N 体」と書く。 */
 const MAX_OPEN = 60
-/** 絵1枚に載せる行数。絵の大きさの上限（131,072 字）に収めるため、これを超えたら次の絵に続ける。 */
+/** 絵1枚に載せる行数。絵の大きさの上限に収めるため、これを超えたら次の絵に続ける。 */
 const PAGE = 8
+/** 絵1枚の大きさの上限（字数）。Svg の source は 131,072 字まで。余裕を残す。 */
+const MAX_SOURCE = 124_000
 const TOP = 46
 
-const INDENT = 18
+const INDENT = 14
 const MAX_DEPTH = 4
 const ROOT_ROW = 26
 /** 段 k の縦の幹の位置。段 0 の幹は、根（メイン）から下りる。 */
@@ -600,18 +664,26 @@ export const agentTree = agents => {
   const ordered = [...running, ...ended]
   const byId = new Map(agents.filter(a => a.agentId !== undefined).map(a => [a.agentId, a]))
   const parentOf = a => (a.parentAgentId === undefined || a.parentAgentId === a.agentId ? undefined : byId.get(a.parentAgentId))
+  const kids = new Map()
   const out = []
   const seen = new Set()
+
+  for (const a of ordered) {
+    const parent = parentOf(a)
+
+    if (parent !== undefined) {
+      kids.set(parent, [...(kids.get(parent) ?? []), a])
+    }
+  }
+
   const walk = (a, depth, parent) => {
     if (seen.has(a.id)) {
       return
     }
     seen.add(a.id)
     out.push({ agent: a, depth: Math.min(depth, MAX_DEPTH), parent })
-    for (const child of ordered) {
-      if (parentOf(child) === a) {
-        walk(child, depth + 1, a)
-      }
+    for (const child of kids.get(a) ?? []) {
+      walk(child, depth + 1, a)
     }
   }
 
@@ -649,12 +721,11 @@ const rootRow = y =>
   text(trunkX(0) + 12, y + 16, 'メイン', { size: 11.5, weight: 700 }) +
   text(trunkX(0) + 12 + textWidth('メイン', 11.5) + 6, y + 16, 'この会話', { size: 10, fill: C.dim })
 
-const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined, trunks = []) => {
+const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined, trunks = [], isLite = false) => {
   const cy = y + AGENT_ROW / 2
-  const left = 18
   const right = W - 24
-  const sx = 16 + depth * INDENT
-  const tx = sx + 76
+  const sx = 14 + depth * INDENT
+  const tx = sx + STAGE.w + 2
   let lines = ''
 
   for (let k = 0; k < depth; k++) {
@@ -662,9 +733,9 @@ const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined, trun
       lines += `M${f(trunkX(k))} ${f(y)}V${f(y + AGENT_ROW)}`
     }
   }
-  lines += `M${f(trunkX(depth))} ${f(y)}V${f(cy)}H${f(trunkX(depth) + 9)}`
+  lines += `M${f(trunkX(depth))} ${f(y)}V${f(cy + 14)}H${f(trunkX(depth) + 8)}`
   if (trunks[depth]) {
-    lines += `M${f(trunkX(depth))} ${f(cy)}V${f(y + AGENT_ROW)}`
+    lines += `M${f(trunkX(depth))} ${f(cy + 14)}V${f(y + AGENT_ROW)}`
   }
 
   const elbow = `<path d="${lines}" fill="none" stroke="${C.ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
@@ -672,30 +743,36 @@ const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined, trun
   const isRunning = a.status === 'running'
   const born = (at - a.startedAt) / 1000
   const ended = a.endedAt === undefined ? -1 : (at - a.endedAt) / 1000
-  const room = right - 52 - tx
+  const room = right - 46 - tx
   const doing = isRunning ? `▸ ${a.doing || '考え中'}` : a.status === 'done' ? '完了' : '中断'
-  const who = actor(ctx, sx, y + 2, a, at)
+  const who = actor(ctx, sx, y + 2, a, at, isLite)
   let words =
-    numBadge(tx + 8, cy - 13, String(a.n)) +
-    text(tx + 22, cy - 8.5, fit(a.description || a.type, 13, room - 22), { size: 13, weight: 700 }) +
-    text(tx, cy + 6.5, fit(`${kin}${a.type} ・ ${shortModel(a.model)}`, 10.5, room), { size: 10.5, fill: C.dim }) +
-    text(tx, cy + 21, fit(doing, 11, room + 40), {
+    numBadge(tx + 8, cy - 16.5, String(a.n)) +
+    text(tx + 21, cy - 12, fit(a.description || a.type, 13, room - 21), { size: 13, weight: 700 }) +
+    text(tx, cy + 4.5, fit(`${kin}${a.type} ・ ${shortModel(a.model)}`, 10.5, room + 6), { size: 10.5, fill: C.dim }) +
+    text(tx, cy + 20.5, fit(doing, 11, right - tx), {
       size: 11,
       fill: isRunning ? C.line : a.status === 'done' ? C.dim : C.bad,
       weight: isRunning ? 600 : 400,
     }) +
-    text(right, cy - 7, fmtTime((a.endedAt ?? at) - a.startedAt), { size: 12.5, weight: 700, anchor: 'end', tabular: true }) +
-    text(right, cy + 8, `${a.tools}手`, { size: 10, fill: C.dim, anchor: 'end', tabular: true })
+    text(right, cy - 11.5, fmtTime((a.endedAt ?? at) - a.startedAt), { size: 12.5, weight: 700, anchor: 'end', tabular: true }) +
+    text(right, cy + 4.5, `${a.tools}手`, { size: 10, fill: C.dim, anchor: 'end', tabular: true })
   let fx = who.fx
 
-  if (isRunning && born >= 0 && born < 0.7) {
+  if (!isLite && isRunning && born >= 0 && born < 0.7) {
     words = place(W / 2, cy, anim('mm-squash', 0.6, born), `<g transform="translate(${f(-W / 2)},${f(-cy)})">${words}</g>`)
   }
-  if (isRunning && born >= 0 && born < LAND + 1.1) {
-    fx += during(born, LAND, LAND + 1.1, sfx(ctx, 'pon', right - 62, cy + 6, born - LAND, { size: 54, rot: -8, style: 'hollow', dur: 1 }))
+  if (!isLite && isRunning && born >= 0 && born < LAND + 1.1) {
+    fx += during(born, LAND, LAND + 1.1, sfx(ctx, 'pon', right - 30, cy + 25, born - LAND, { size: 46, rot: -8, style: 'hollow', dur: 1 }))
   }
-  if (a.status === 'done' && ended >= 0 && ended < 1.3) {
-    fx += sfx(ctx, 'don', right - 78, cy + 4, ended, { size: 72, rot: -9, dur: 1.15 })
+  // 闘気が立った瞬間だけ、描き文字を鳴らす。文字の行に重ねず、右下の空きに置く。
+  const hit = a.struckAt === undefined ? -1 : (at - a.struckAt) / 1000
+
+  if (!isLite && isRunning && AURA.includes(a.tools) && hit >= 0 && hit < CONTACT + 1.2) {
+    fx += during(hit, CONTACT, CONTACT + 1.2, sfx(ctx, 'gogo', right - 30, cy + 29, hit - CONTACT, { size: 52, rot: -6, style: 'dots', dur: 1.15 }))
+  }
+  if (!isLite && a.status === 'done' && ended >= 0 && ended < 1.3) {
+    fx += sfx(ctx, 'don', right - 32, cy + 25, ended, { size: 50, rot: -9, dur: 1.15 })
   }
 
   return {
@@ -708,10 +785,10 @@ const agentRow = (ctx, W, y, a, at, hasRule, depth = 0, parent = undefined, trun
   }
 }
 
-const LEGEND_ROW = 28
+const LEGEND_ROW = 24
 const MAX_TYPES = 8
 
-/** 種別の一覧。どの顔がどの種類のエージェントかを、小さな顔と名前と体数で並べる。 */
+/** 種別の一覧。どの職がどの種類のエージェントかを、職のしるしと名前と体数で並べる。 */
 const typeLegend = (W, y, agents) => {
   const left = 18
   const right = W - 24
@@ -729,16 +806,19 @@ const typeLegend = (W, y, agents) => {
   let top = y + 6
 
   for (const [type, count] of types) {
-    const label = fit(`${type} ×${count}`, 10, right - left - SPRITE.w - 6)
-    const width = SPRITE.w + 4 + textWidth(label, 10) + 14
+    const cast = castOf(type)
+    const name = CAST[cast]
+    const label = fit(`${type} ×${count}`, 10, right - left - 22 - textWidth(name, 10) - 8)
+    const width = 22 + textWidth(name, 10) + 5 + textWidth(label, 10) + 12
 
-    if (x > left && x + width > right + 14) {
+    if (x > left && x + width > right + 12) {
       x = left
       top += LEGEND_ROW
     }
     body +=
-      `<g transform="translate(${f(x)},${f(top)})" shape-rendering="crispEdges">${sprite(castOf(type), 'idleA')}</g>` +
-      text(x + SPRITE.w + 4, top + 16, label, { size: 10, fill: C.dim })
+      `<g transform="translate(${f(x + 9)},${f(top + 11)})">${emblem(cast)}</g>` +
+      text(x + 22, top + 15, name, { size: 10, weight: 700 }) +
+      text(x + 22 + textWidth(name, 10) + 5, top + 15, label, { size: 10, fill: C.dim })
     x += width
   }
 
@@ -762,41 +842,47 @@ export const agentsPages = (W, agents, at, isOpen = false) => {
   const pages = []
 
   for (let p = 0; p < count; p++) {
-    const ctx = makeCtx()
     const isLast = p === count - 1
-    let body = ''
-    let fx = ''
-    let y = TOP
-
-    if (rows.length === 0) {
-      body += text(W / 2 - 4, TOP + 22, 'まだ誰も動いていない', { size: 11.5, fill: C.dim, anchor: 'middle' })
-      y += 34
-    } else if (p === 0) {
-      body += rootRow(y)
-      y += ROOT_ROW
-    }
-    rows.slice(p * PAGE, (p + 1) * PAGE).forEach(({ agent, depth, parent }, i) => {
-      const row = agentRow(ctx, W, y, agent, at, i > 0, depth, parent, trunks[p * PAGE + i])
-
-      body += row.body
-      fx += row.fx
-      y += AGENT_ROW
-    })
-    if (isLast && more > 0) {
-      body += text(W / 2 - 4, y + 12, `ほか ${more} 体`, { size: 10.5, fill: C.dim, anchor: 'middle' })
-      y += 20
-    }
-    if (isLast && agents.length > 0) {
-      const legend = typeLegend(W, y, agents)
-
-      body += legend.body
-      y += legend.height
-    }
-
-    const H = y + 6 + 13
     const title = p === 0 ? 'エージェント' : `エージェント つづき ${p + 1}/${count}`
+    const draw = isLite => {
+      const ctx = makeCtx()
+      let body = ''
+      let fx = ''
+      let y = TOP
 
-    pages.push({ source: koma(ctx, W, H, title, summary, body, fx), height: H, alt: `${title}: ${summary}` })
+      if (rows.length === 0) {
+        body += text(W / 2 - 4, TOP + 22, 'まだ誰も動いていない', { size: 11.5, fill: C.dim, anchor: 'middle' })
+        y += 34
+      } else if (p === 0) {
+        body += rootRow(y)
+        y += ROOT_ROW
+      }
+      rows.slice(p * PAGE, (p + 1) * PAGE).forEach(({ agent, depth, parent }, i) => {
+        const row = agentRow(ctx, W, y, agent, at, i > 0, depth, parent, trunks[p * PAGE + i], isLite)
+
+        body += row.body
+        fx += row.fx
+        y += AGENT_ROW
+      })
+      if (isLast && more > 0) {
+        body += text(W / 2 - 4, y + 12, `ほか ${more} 体`, { size: 10.5, fill: C.dim, anchor: 'middle' })
+        y += 20
+      }
+      if (isLast && agents.length > 0) {
+        const legend = typeLegend(W, y, agents)
+
+        body += legend.body
+        y += legend.height
+      }
+
+      const H = y + 6 + 13
+
+      return { source: koma(ctx, W, H, title, summary, body, fx), height: H, alt: `${title}: ${summary}` }
+    }
+    // 大勢が同時に動いて絵が上限を超えるときは、効果を省いた1コマの絵にする。絵が出ないよりよい。
+    const full = draw(false)
+
+    pages.push(full.source.length <= MAX_SOURCE ? full : draw(true))
   }
 
   return { pages, total: agents.length, canFold: agents.length > MAX_AGENTS }
@@ -927,13 +1013,17 @@ const fileRow = (ctx, W, y, row, at, hasWord) => {
   body += main
 
   if (!file.isBusy && isWrite && t >= 0 && t < 1.3) {
+    // 流線と描き文字は、名前と数字の間の空きに置く。空きが狭いときは縮め、もっと狭ければ出さない。数字に重ねない。
+    const from = x + 22 + textWidth(name, 12)
+    const gap = Math.max(0, xr - from)
+
     fx +=
       puff(ctx, x - 2, cy + 7, t, { seed: `${file.path}a`, size: 3.6, dx: -9, dy: -5, dur: 0.7, lobes: 3 }) +
       puff(ctx, x + 5, cy + 9, t, { seed: `${file.path}b`, size: 3, dx: -3, dy: 4, dur: 0.6, lobes: 3 }) +
-      lines(x + 24 + textWidth(name, 12), cy, t, { seed: `${file.path}l`, len: 34 }) +
+      (gap >= 16 ? lines(from + 2, cy, t, { seed: `${file.path}l`, len: Math.min(34, gap - 4) }) : '') +
       ticks(x + 6, cy, t, { dir: -1.1 })
-    if (hasWord) {
-      fx += sfx(ctx, 'zuza', Math.max(x + 90, Math.min(right - 60, W * 0.62)), cy - 1, t, { size: 70, rot: -7, style: 'dots', dur: 1.1 })
+    if (hasWord && gap >= 44) {
+      fx += sfx(ctx, 'zuza', from + gap / 2, cy - 1, t, { size: Math.min(70, gap - 6), rot: -7, style: 'dots', dur: 1.1 })
     }
   }
   if (!isWrite && t >= 0 && t < 0.7) {

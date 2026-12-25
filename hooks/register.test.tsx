@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { CAST, castOf, gridOf, SPRITE } from './chars.js'
+import { CAST, STAGE, castOf, emblem, figure, headDefs, hitPoint, lookOf, weaponOf } from './chars.js'
+import type { Cast, Pose } from './chars.js'
 import { agentsKoma, agentsPages, agentTree, plainLines, trunksOf } from './draw.js'
 import type { AgentRun } from '../types'
 
@@ -19,14 +20,32 @@ const PANE = {
   },
 } as const
 
-/** エンジンの代わりに答える土台。開いたパネルの id を返す。 */
-const world = (on: On) => {
-  const opened: string[] = []
+const CASTS: Cast[] = ['hero', 'blade', 'scout', 'tactician', 'brawn', 'sage', 'mage', 'lancer', 'archer', 'guard']
+const POSES: Pose[] = ['idleA', 'idleB', 'windup', 'strike', 'cheer', 'down', 'jump']
 
-  mock.clock(on, { now: 1_000_000 })
+/** エンジンの一覧に載る1体。 */
+const listed = (id: string, status: string, over: Record<string, unknown> = {}) => ({
+  id,
+  type: 'general-purpose',
+  description: `仕事 ${id}`,
+  status,
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: id,
+  startTime: 900_000,
+  cwd: '/work',
+  tokenCount: 0,
+  ...over,
+})
+
+/** エンジンの代わりに答える土台。開いたパネルの id を返す。roster は、エンジンの一覧の中身。 */
+const world = (on: On, roster: { list: unknown[] } = { list: [] }) => {
+  const opened: string[] & { clock?: ReturnType<typeof mock.clock> } = []
+
+  opened.clock = mock.clock(on, { now: 1_000_000 })
   on('command.register', () => ({ value: { command: 'manga' } }))
   on('theme.set', () => ({ value: { isDrawn: true, requestId: 'look' } }))
-  on('agent.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: roster.list as never }))
   on('ui.open', (_$, e) => {
     opened.push(e.id)
 
@@ -120,13 +139,14 @@ test('サブエージェントは起動で載り、触ったファイルに番�
 
   expect(top?.props.alt).toBe('エージェント: 実行中 1 ・ 完了 0')
   // 説明文は絵の中で文字として出る。タグにはならない。
-  expect(source).toContain('&lt;b&gt;調べる&lt;/b&gt; &amp; &quot;読む&quot;')
+  expect(source).toContain('&lt;b&gt;調べる&lt;/b&gt; &amp; &quot;読')
   expect(source).not.toContain('<b>')
   expect(source).toContain('Read a.ts')
   expect(source).toContain('opus 5.5')
-  // Explore は斥候。ドット絵として、口当ての色で描かれる。
-  expect(source).toContain('crispEdges')
-  expect(source).toContain('#19b5a5')
+  // Explore は斥候。墨の輪郭を持つ絵で描かれ、種別の一覧に職の名前が出る。
+  expect(source).toContain('paint-order="stroke"')
+  expect(source).toContain('斥候')
+  expect(source).not.toMatch(/NaN|undefined/)
   await running.unmount()
 
   const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -142,23 +162,72 @@ test('サブエージェントは起動で載り、触ったファイルに番�
   await ended.unmount()
 })
 
-test('エージェントの種類でキャラクターが決まり、同じ種類はいつも同じ顔になる', async () => {
+test('エージェントの種類で職が決まり、同じ種類でも1体ごとに見た目が変わる', async () => {
   expect(castOf('Explore')).toBe('scout')
   expect(castOf('Plan')).toBe('tactician')
   expect(castOf('general-purpose')).toBe('hero')
+  expect(castOf('')).toBe('hero')
   expect(castOf('claude-code-guide')).toBe('sage')
-  expect(castOf('code-reviewer')).toBe(castOf('code-reviewer'))
-  expect(['blade', 'brawn']).toContain(castOf('code-reviewer'))
-  expect(Object.keys(CAST)).toEqual(['hero', 'blade', 'scout', 'tactician', 'brawn', 'sage'])
+  expect(castOf('code-reviewer')).toBe('blade')
+  expect(castOf('web-fetch')).toBe('archer')
+  expect(castOf('tester')).toBe('guard')
+  expect(castOf('debugger')).toBe('lancer')
+  expect(castOf('data-analyst')).toBe('mage')
+  expect(castOf('refactor')).toBe('brawn')
+  // 知らない種類も、名前でいつも同じ職になる。
+  expect(castOf('my-own-agent')).toBe(castOf('my-own-agent'))
+  expect(Object.keys(CAST)).toEqual(CASTS)
 
-  // どの絵も決めた大きさに収まり、輪郭の墨を持つ。
-  for (const cast of ['hero', 'blade', 'scout', 'tactician', 'brawn', 'sage'] as const) {
-    for (const pose of ['idleA', 'idleB', 'windup', 'strike', 'cheer', 'down', 'jump'] as const) {
-      const grid = gridOf(cast, pose)
+  // 同じ種類・同じ番号は、いつも同じ見た目。
+  expect(lookOf('general-purpose', 3)).toEqual(lookOf('general-purpose', 3))
 
-      expect(grid.length).toBe(SPRITE.h)
-      expect(grid.every(row => row.length === SPRITE.w)).toBe(true)
-      expect(grid.flat()).toContain('k')
+  for (const type of ['general-purpose', 'Explore', 'Plan', 'code-reviewer', 'x']) {
+    const looks = Array.from({ length: 24 }, (_, i) => lookOf(type, i + 1))
+
+    // 職は種類で決まり、番号では変わらない。
+    expect(new Set(looks.map(look => look.cast)).size).toBe(1)
+    // 隣り合う番号は、髪型も髪の色も必ず違う。
+    for (let i = 1; i < looks.length; i++) {
+      expect(looks[i]?.hair).not.toBe(looks[i - 1]?.hair)
+      expect(looks[i]?.hairColor).not.toBe(looks[i - 1]?.hairColor)
+    }
+    // 24体は、だれも同じ見た目にならない。
+    expect(new Set(looks.map(look => JSON.stringify({ ...look, seed: '' }))).size).toBe(24)
+  }
+})
+
+test('どの職・どの個体・どのポーズも、壊れた数を含まない絵になる', async () => {
+  for (const cast of CASTS) {
+    expect(emblem(cast)).toContain('<')
+    expect(weaponOf(cast).length).toBeGreaterThan(0)
+
+    const [hx, hy] = hitPoint(cast)
+
+    // 一撃の当たる所は、舞台の右端の近くに収まる。
+    expect(hx).toBeGreaterThan(0)
+    expect(hx).toBeLessThan(STAGE.w - STAGE.ox + 4)
+    expect(hy).toBeLessThan(0)
+  }
+
+  const types = ['general-purpose', 'code-reviewer', 'Explore', 'Plan', 'refactor', 'claude-code-guide', 'data-analyst', 'debugger', 'web-fetch', 'tester']
+
+  expect(types.map(castOf).sort()).toEqual([...CASTS].sort())
+  for (const type of types) {
+    for (let n = 1; n <= 30; n++) {
+      const look = lookOf(type, n)
+      const head = headDefs(look, 'c')
+
+      expect(head).toContain('id="ch"')
+      expect(head).not.toMatch(/NaN|undefined|Infinity/)
+      for (const pose of POSES) {
+        const drawn = figure(look, pose, 'c', 1)
+
+        // 墨の輪郭を持ち、頭は defs の部品を使い回す。1コマは小さく収まる。
+        expect(drawn).toContain('paint-order="stroke"')
+        expect(drawn).toContain('href="#ch"')
+        expect(drawn).not.toMatch(/NaN|undefined|Infinity/)
+        expect(drawn.length).toBeLessThan(6000)
+      }
     }
   }
 })
@@ -193,15 +262,97 @@ test('状態ごとにポーズが変わり、絵は大きさの上限に収ま�
   expect(done).not.toContain('animation:mm-ab ')
   expect(failed).not.toContain('animation:mm-ab ')
   expect(done).not.toBe(failed)
+  for (const source of [idle, struck, born, done, failed]) {
+    expect(source).not.toMatch(/NaN|undefined/)
+  }
 
-  // 7体が同時に一撃を出しても、画像の上限（131,072 字）に収まる。
-  const crowd = agentsKoma(
-    344,
-    [1, 2, 3, 4, 5, 6, 7, 8].map(n => run(n, { struckAt: at - 50 })),
-    at,
-  ).source
+  // 道具を使い込むと闘気が立つ。15手で一段、40手でもう一段。
+  const calm = agentsKoma(344, [run(1, { tools: 14 })], at).source
+  const fired = agentsKoma(344, [run(1, { tools: 15 })], at).source
+  const blazing = agentsKoma(344, [run(1, { tools: 40 })], at).source
 
-  expect(crowd.length).toBeLessThan(131_072)
+  expect(calm).not.toContain('class="fx aura')
+  expect(fired).toContain('class="fx aura1"')
+  expect(blazing).toContain('class="fx aura2"')
+
+  // 同じ種類が並んでも、頭の部品は1体ごとに違う。
+  const twins = agentsKoma(344, [run(7, {}), run(14, {})], at).source
+  const heads = [...twins.matchAll(/<g id="([^"]+)h">(.*?)<\/g>/g)].map(match => match[2])
+
+  expect(heads).toHaveLength(2)
+  expect(heads[0]).not.toBe(heads[1])
+
+  // 8体が同時に、闘気をまとって一撃を出しても、画像の上限（131,072 字）に収まる。
+  for (const tools of [3, 15, 40]) {
+    const crowd = agentsKoma(
+      344,
+      [1, 2, 3, 4, 5, 6, 7, 8].map(n => run(n, { struckAt: at - 50, tools })),
+      at,
+    ).source
+
+    expect(crowd.length).toBeLessThan(131_072)
+  }
+})
+
+test('前の実行から残った「実行中」は、エンジンの一覧に合わせて閉じる', async ($, on) => {
+  const roster = { list: [] as unknown[] }
+
+  world(on, roster)
+
+  let born = 0
+
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `agent-${++born}` }))
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  for (const description of ['待ち', '済み', '消えた', '落ちた']) {
+    await $.agent.spawn({ prompt: 'go', description, subagentType: 'general-purpose' } as never)
+  }
+
+  // 待っているものは残す。終わっていたものは完了、一覧に無いものと失敗は中断。
+  roster.list = [listed('agent-1', 'waiting'), listed('agent-2', 'completed'), listed('agent-4', 'killed')]
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect((await pane.findAll({ type: 'Svg' }))[0]?.props.alt).toBe('エージェント: 実行中 1 ・ 完了 1 ・ 中断 2')
+  await pane.unmount()
+})
+
+test('起動を聞けなかったエージェントも、動いたときに一覧から引き取って載せる', async ($, on) => {
+  const roster = { list: [listed('agent-9', 'running', { type: 'Explore', description: '先に走っていた' })] as unknown[] }
+  const opened = world(on, roster)
+
+  on('tool.call', () => ({ result: {} }))
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'Read', file_path: '/work/a.ts', agentId: 'agent-9' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/work/b.ts', agentId: 'agent-9' } as never)
+  expect(opened).toEqual(['manga-koma'])
+
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const lines = (await terminal.findAll({ type: 'Text' })).map(node => String(node.text))
+
+  // 1体だけ載り、触ったファイルには「別」でなく番号が付く。
+  expect(lines.filter(line => /\d+\. 先に走っていた/.test(line))).toHaveLength(1)
+  expect(lines).toContain('  ○ a.ts  [1]')
+  expect(lines.join('\n')).not.toContain('別')
+  await terminal.unmount()
+
+  // 終わりの出来事が来なくても、一覧で終わっていれば、数秒のうちに完了にする。
+  roster.list = [listed('agent-9', 'completed')]
+  await opened.clock?.advance(4000)
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect((await pane.findAll({ type: 'Svg' }))[0]?.props.alt).toBe('エージェント: 実行中 0 ・ 完了 1')
+  await pane.unmount()
+})
+
+test('起動を肩代わりされて id の無いものは載せない', async ($, on) => {
+  const opened = world(on)
+
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5' }))
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.agent.spawn({ prompt: 'go', description: '幻', subagentType: 'general-purpose' } as never)
+  expect(opened).toEqual([])
 })
 
 test('子は起動した親のすぐ下に並び、同時に起動しても番号は重ならない', async ($, on) => {

@@ -187,10 +187,59 @@ const revive = (a: AgentRun, at: number): AgentRun => {
   return { ...rest, status: 'running', startedAt: at - Math.max(0, (endedAt ?? at) - a.startedAt), doing: '' }
 }
 
+/** 一覧に1体足す。番号は、足すその場で決める。同時に起動したエージェントが同じ番号にならないようにする。 */
+const enlist = async ($: EngineInterface, fresh: Omit<AgentRun, 'n'>) => {
+  const current: Panel = await read($, panel)
+  let n = current.seq + 1
+
+  await update($, agents, prev => {
+    if (prev.some(a => a.id === fresh.id)) {
+      return prev
+    }
+    n = Math.max(current.seq, ...prev.map(a => a.n)) + 1
+
+    return [...prev, { ...fresh, n }].slice(-200)
+  })
+  await update($, panel, prev => ({ ...prev, seq: Math.max(prev.seq, n) }))
+}
+
+/**
+ * 記録に無いエージェントが動いていたら、エンジンの一覧から引き取って載せる。
+ * mod を読み込む前に起動したものや、起動の出来事を聞けなかったものが、ここで載る。
+ */
+const adopt = async ($: EngineInterface, agentId: string, at: number) => {
+  const list: AgentRun[] = await read($, agents)
+
+  if (list.some(a => a.agentId === agentId)) {
+    return
+  }
+
+  const info = (await $.agent.list()).find(a => a.id === agentId)
+
+  if (info === undefined) {
+    return
+  }
+  await enlist($, {
+    id: agentId,
+    agentId,
+    ...(info.parentId === undefined ? {} : { parentAgentId: info.parentId }),
+    type: info.type,
+    description: clip(info.description, 80),
+    model: info.model ?? '',
+    status: 'running',
+    startedAt: Math.min(at, info.startTime > 0 ? info.startTime : at),
+    tools: 0,
+    doing: '',
+  })
+  await autoOpen($)
+}
+
 const latestOf = (list: readonly AgentRun[], touched: readonly FileTouch[]) =>
   Math.max(0, ...list.map(a => a.endedAt ?? a.startedAt), ...touched.map(file => file.at))
 
 export const register: Register = on => {
+  let isTicking = false
+
   on('session.start', async ($, e, next) => {
     try {
       await $.theme.set(LOOK)
@@ -208,21 +257,66 @@ export const register: Register = on => {
       })
       await update($, panel, prev => ({ ...prev, root: e.cwd }))
 
-      // 前の実行から残った「実行中」のうち、もう動いていないものを閉じる。
-      const live = new Set((await $.agent.list()).filter(a => a.status === 'running').map(a => a.id))
+      // 前の実行から残った「実行中」を、エンジンの一覧と突き合わせる。
+      // 動いている・待っているものは残す。終わっていたものは完了、一覧に無いものと失敗は中断にする。
+      const listed = new Map((await $.agent.list()).map(a => [a.id, a.status]))
       const at = await $.clock.now()
 
       await update($, agents, list =>
-        list.map((a): AgentRun => (a.status === 'running' && !(a.agentId !== undefined && live.has(a.agentId)) ? { ...a, status: 'failed', endedAt: at } : a)),
+        list.map((a): AgentRun => {
+          if (a.status !== 'running') {
+            return a
+          }
+
+          const status = a.agentId === undefined ? undefined : listed.get(a.agentId)
+
+          if (status === 'running' || status === 'pending' || status === 'waiting') {
+            return a
+          }
+
+          return { ...a, status: status === 'completed' || status === 'idle' ? 'done' : 'failed', endedAt: at }
+        }),
       )
       await update($, files, list => list.map((file): FileTouch => (file.isBusy ? { ...file, isBusy: false } : file)))
     })
 
     // 動いている間と、演出が終わるまでの間だけ、1秒ごとに描き直す。静かなときは何もしない。
+    // session.start は同じ読み込みの中で何度か来ることがある。時計は1つだけ回す。
+    if (isTicking) {
+      return next(e)
+    }
+    isTicking = true
+
+    let ticks = 0
+
     $.clock.every(1000, async () => {
       const list: AgentRun[] = await read($, agents)
       const touched: FileTouch[] = await read($, files)
       const shown: number = await read($, now)
+
+      // 終わりの出来事を聞き逃しても「実行中」のまま残さない。3秒ごとに、エンジンの一覧で確かめる。
+      // 手もとでループを回さない遠隔のエージェントは、ここでしか終わりが分からない。
+      if (++ticks % 3 === 0 && list.some(a => a.status === 'running')) {
+        await safe($, 'agent.list', async () => {
+          const ended = new Map(
+            (await $.agent.list()).flatMap((a): [string, AgentRun['status']][] =>
+              a.status === 'completed' ? [[a.id, 'done']] : a.status === 'failed' || a.status === 'killed' ? [[a.id, 'failed']] : [],
+            ),
+          )
+
+          if (list.some(a => a.status === 'running' && a.agentId !== undefined && ended.has(a.agentId))) {
+            const at = await $.clock.now()
+
+            await update($, agents, prev =>
+              prev.map((a): AgentRun => {
+                const status = a.status === 'running' && a.agentId !== undefined ? ended.get(a.agentId) : undefined
+
+                return status === undefined ? a : { ...a, status, endedAt: at }
+              }),
+            )
+          }
+        })
+      }
       const isLive = list.some(a => a.status === 'running') || touched.some(file => file.isBusy) || shown < latestOf(list, touched) + FX_MS
 
       if (isLive) {
@@ -264,36 +358,31 @@ export const register: Register = on => {
 
     await safe($, 'agent.spawn', async () => {
       const at = await $.clock.now()
-      const id = started.agentId ?? e.resume?.agentId ?? e.tool_use_id
+      const id = started.agentId ?? e.resume?.agentId
+
+      // id が無いのは、ほかの mod が起動を肩代わりして、エンジンが何も起動しなかったとき。
+      // 載せると終わりを聞けず「実行中」のまま残るので、載せない。
+      if (id === undefined) {
+        return
+      }
+
       const list: AgentRun[] = await read($, agents)
 
       if (list.some(a => a.id === id)) {
         await update($, agents, prev => prev.map(a => (a.id === id ? revive(a, at) : a)))
       } else {
-        const current: Panel = await read($, panel)
-        let n = current.seq + 1
-
-        // 番号は、一覧に足すその場で決める。同時に起動したエージェントが同じ番号にならないようにする。
-        await update($, agents, prev => {
-          n = Math.max(current.seq, ...prev.map(a => a.n)) + 1
-
-          const run: AgentRun = {
-            id,
-            ...(started.agentId === undefined ? {} : { agentId: started.agentId }),
-            ...(e.parentAgentId === undefined ? {} : { parentAgentId: e.parentAgentId }),
-            n,
-            type: e.subagentType,
-            description: clip(e.description, 80),
-            model: started.model,
-            status: 'running',
-            startedAt: at,
-            tools: 0,
-            doing: '',
-          }
-
-          return [...prev, run].slice(-200)
+        await enlist($, {
+          id,
+          agentId: id,
+          ...(e.parentAgentId === undefined ? {} : { parentAgentId: e.parentAgentId }),
+          type: e.subagentType,
+          description: clip(e.description, 80),
+          model: started.model,
+          status: 'running',
+          startedAt: at,
+          tools: 0,
+          doing: '',
         })
-        await update($, panel, prev => ({ ...prev, seq: Math.max(prev.seq, n) }))
       }
       await update($, now, () => at)
       await autoOpen($)
@@ -308,10 +397,12 @@ export const register: Register = on => {
     if (who !== undefined) {
       await safe($, 'turn.start', async () => {
         const list: AgentRun[] = await read($, agents)
+        const at = await $.clock.now()
 
-        if (list.some(a => a.agentId === who && a.status !== 'running')) {
-          const at = await $.clock.now()
-
+        if (!list.some(a => a.agentId === who)) {
+          await adopt($, who, at)
+          await update($, now, () => at)
+        } else if (list.some(a => a.agentId === who && a.status !== 'running')) {
           await update($, agents, prev => prev.map(a => (a.agentId === who ? revive(a, at) : a)))
           await update($, now, () => at)
         }
@@ -353,6 +444,9 @@ export const register: Register = on => {
 
       const at = await $.clock.now()
 
+      if (who !== undefined) {
+        await adopt($, who, at)
+      }
       by = await labelOf($, who)
       if (who !== undefined) {
         const doing = doingOf(e)
