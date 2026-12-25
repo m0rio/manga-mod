@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>manga-mod の見本</title>
+<!--
+  README の動く見本。台本（scene.js）の記録を、hooks/draw.js にそのまま描かせる。
+  - そのまま開く: 台本を繰り返し再生する。
+  - ?sheet=N: N 枚目のコマ送りの一覧を並べる（make.py が撮る）。
+  モジュールを読むので、リポジトリの根で `python3 -m http.server` を立てて開く。
+-->
+<style>
+  body { margin: 0; background: #f7f6ff; }
+  .frame { position: relative; float: left; overflow: hidden; background: #f7f6ff; }
+  .frame img { position: absolute; display: block; }
+</style>
+<body>
+<script type="module">
+  import { agentsPages, filesKoma } from '../../hooks/draw.js'
+  import { DURATION, FPS, ROOT, stateAt } from './scene.js'
+
+  const query = new URLSearchParams(location.search)
+  /** コマの幅、余白、1コマの大きさ。make.py と合わせる。 */
+  const W = 340
+  const PAD = 16
+  const FRAME = { w: PAD * 3 + W * 2, h: 520 }
+  const TOTAL = Math.round(DURATION * FPS)
+
+  // 絵は「出来事から t 秒たった所」を負の遅延で持つ。止めれば、その瞬間の姿になる。
+  const still = source => source.replace('<style>', '<style>*{animation-play-state:paused!important}')
+
+  const picture = (drawn, x) => {
+    const el = new Image()
+
+    el.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(still(drawn.source))}`
+    el.alt = drawn.alt
+    el.width = W
+    el.height = drawn.height
+    el.style.left = `${x}px`
+    el.style.top = `${PAD}px`
+
+    return el
+  }
+
+  const frameAt = t => {
+    const { agents, files, at } = stateAt(t)
+    const el = document.createElement('div')
+
+    el.className = 'frame'
+    el.style.width = `${FRAME.w}px`
+    el.style.height = `${FRAME.h}px`
+    el.append(picture(agentsPages(W, agents, at).pages[0], PAD), picture(filesKoma(W, files, ROOT, at), PAD * 2 + W))
+
+    return el
+  }
+
+  if (query.has('sheet')) {
+    const per = Number(query.get('per') ?? 12)
+    const first = Number(query.get('sheet')) * per
+
+    for (let i = first; i < Math.min(TOTAL, first + per); i++) {
+      document.body.append(frameAt(i / FPS))
+    }
+  } else {
+    const started = performance.now()
+    let shown
+
+    const tick = async () => {
+      const next = frameAt((((performance.now() - started) / 1000) % DURATION))
+
+      await Promise.all([...next.querySelectorAll('img')].map(el => el.decode()))
+      shown?.remove()
+      document.body.append(next)
+      shown = next
+      setTimeout(tick, 1000 / FPS)
+    }
+
+    tick()
+  }
+</script>
