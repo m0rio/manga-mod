@@ -4,7 +4,8 @@
 
 `hooks/words.js` の描き文字6語（ドン、ゴゴゴゴ、カチッ、ポン、シュッ、ズザッ）のパスは、
 [Sakuga VFX](https://github.com/finktheartist/sakuga-vfx) の `core.js` からそのまま写した。
-`hooks/draw.js` の効果の形（衝撃の星、煙、斬撃、集中線、くさび、きらめき）と配色は、同じ `core.js` の描き方を SVG に写したもの。
+`hooks/draw.js` の効果の形（煙、集中線、くさび、きらめき）と配色は、同じ `core.js` の描き方を SVG に写したもの。
+`hooks/fx.js` の演出も、同じ絵の決まり（ベタ塗り、ぼかしとグラデーションを使わない、薄れずに縮んで消える）に合わせた。
 
 MIT License
 
@@ -41,7 +42,7 @@ mod の `hooks` フォルダに写して使う決まりのファイルで、手�
 - [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree)（ファイルの木と、Claude の動きの見せ方）
 - [savvy-progress](https://github.com/JohnnyVizz/claude-kit/tree/main/plugins/savvy-progress)（サブエージェントの追い方）
 - [claude-skins](https://github.com/hellosverre/claude-skins)（配色の持たせ方）
-- [pixelfx](https://github.com/patch-gg/pixelfx)（キャラクターの演技の組み立て: 構える、振りかぶる、当てる、戻る。当たった瞬間に止める）
+- [pixelfx](https://github.com/patch-gg/pixelfx)（MIT, Copyright (c) 2026 Patch, Hugo Duprez。キャラクターの演出の組み立て: 溜める → 1〜2コマの決めコマ → 当たった瞬間に止める → 広がる → 余韻 → 消える、の段取り。床の輪を平たい楕円にして奥の半分を体の後ろに描くこと、残像、粒を1つずつ変えて速く飛ばしゆっくり落とすこと。`hooks/fx.js` は、この考え方だけを借りて、形も動きも SVG と CSS で書き起こした）
 
 ## キャラクター
 

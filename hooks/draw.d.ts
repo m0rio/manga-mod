@@ -15,6 +15,8 @@ export declare function fmtTime(ms: number): string
 export declare function shortModel(model: string): string
 export declare function treeRows(files: readonly FileTouch[], root: string): TreeRow[]
 export declare function agentTree(agents: readonly AgentRun[]): { agent: AgentRun; depth: number; parent: AgentRun | undefined }[]
+/** その一手が、どんな見せ場か。覚醒（闘気が立つ回）、必殺技（10 手ごと）、いつもの一撃。W は当たるまでの溜めの秒。 */
+export declare function beatOf(agent: Pick<AgentRun, 'tools'>): { kind: 'strike' | 'special' | 'awaken'; W: number; level: number }
 export declare function trunksOf(rows: readonly { depth: number }[]): boolean[][]
 export declare function agentsPages(width: number, agents: readonly AgentRun[], at: number, isOpen?: boolean): { pages: Drawn[]; total: number; canFold: boolean }
 export declare function agentsKoma(width: number, agents: readonly AgentRun[], at: number): Drawn

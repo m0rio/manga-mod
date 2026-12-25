@@ -2,8 +2,8 @@
 // register.tsx が記録するのと同じ形（AgentRun、FileTouch）を、時刻ごとに組み立てる。
 // 絵は hooks/draw.js がそのまま描く。ここは出来事を並べるだけ。
 
-/** 1秒あたりのコマ数。 */
-export const FPS = 12.5
+/** 1秒あたりのコマ数。1コマ 60 ミリ秒。当たった瞬間の決めコマ（0.09 秒）を、必ず1コマは拾える細かさにする。 */
+export const FPS = 1000 / 60
 
 export const ROOT = '/work/app'
 
@@ -151,27 +151,79 @@ const whole = record(({ spawn, call, read, write, end }) => {
 
 // ───────── 出来事ごと ─────────
 
-const spawned = record(({ spawn }) => {
-  spawn(0.4, 1, 'general-purpose', '認証まわりを直す', OPUS)
-})
+/** 短い台本を、順につないで1本にする。each は、1つの台本を見せる秒数。 */
+const reel = (each, scripts) => {
+  const parts = scripts.map(record)
 
-const struck = record(({ spawn, call }) => {
-  spawn(-20, 1, 'code-reviewer', '差分を見直す', SONNET, { tools: 4, doing: 'Read auth.ts' })
-  call(0.3, 1, 'Grep signIn')
-  call(1.5, 1, 'Read session.ts')
-})
+  return t => parts[Math.min(parts.length - 1, Math.floor(t / each))](t % each)
+}
 
-const aura = record(({ spawn, call }) => {
-  spawn(-50, 1, 'refactor', '重複をまとめる', OPUS, { tools: 13, doing: 'Edit auth.ts' })
-  call(0.3, 1, 'Edit session.ts')
-  call(1.2, 1, 'Edit users.ts')
-})
+// 起動のしかたは職で変わる。空から降る、瞬いて現れる、陣から立ち上がる。
+const spawned = reel(2.6, [
+  ({ spawn }) => spawn(0.4, 1, 'general-purpose', '認証まわりを直す', OPUS),
+  ({ spawn }) => spawn(0.4, 1, 'Explore', '呼び出し元を探す', HAIKU),
+  ({ spawn }) => spawn(0.4, 1, 'Plan', '進め方を決める', OPUS),
+])
 
-const done = record(({ spawn, call, end }) => {
-  spawn(-25, 1, 'Explore', '呼び出し元を探す', HAIKU, { tools: 9, doing: 'Grep signIn' })
-  call(0.3, 1, 'Read login.ts')
-  end(1.1, 1, 'done')
-})
+// ツールを呼ぶたびに、職の技を当てる。読むだけなら軽く、書く・実行するなら重く。
+const struck = reel(2.8, [
+  ({ spawn, call }) => {
+    spawn(-20, 1, 'code-reviewer', '差分を見直す', SONNET, { tools: 4, doing: 'Read auth.ts' })
+    call(0.3, 1, 'Grep signIn')
+    call(1.5, 1, 'Edit session.ts')
+  },
+  ({ spawn, call }) => {
+    spawn(-20, 1, 'debugger', '原因を突き止める', OPUS, { tools: 4, doing: 'Read auth.ts' })
+    call(0.3, 1, 'Grep stack')
+    call(1.5, 1, 'Bash npm test')
+  },
+  ({ spawn, call }) => {
+    spawn(-20, 1, 'data-analyst', 'ログを数える', SONNET, { tools: 4, doing: 'Read log.csv' })
+    call(0.3, 1, 'Read log.csv')
+    call(1.5, 1, 'Bash sqlite3')
+  },
+])
+
+// 10 手ごとに必殺技。顔と技の名前のカットインが入る。
+const special = reel(2.8, [
+  ({ spawn, call }) => {
+    spawn(-40, 1, 'general-purpose', '認証まわりを直す', OPUS, { tools: 9, doing: 'Edit auth.ts' })
+    call(0.4, 1, 'Bash npm test')
+  },
+  ({ spawn, call }) => {
+    spawn(-40, 1, 'code-reviewer', '差分を見直す', SONNET, { tools: 19, doing: 'Read auth.ts' })
+    call(0.4, 1, 'Edit session.ts')
+  },
+  ({ spawn, call }) => {
+    spawn(-40, 1, 'debugger', '原因を突き止める', OPUS, { tools: 29, doing: 'Grep stack' })
+    call(0.4, 1, 'Bash npm test')
+  },
+])
+
+// 15 手・40 手で覚醒。闘気が立つ。
+const aura = reel(3.2, [
+  ({ spawn, call }) => {
+    spawn(-50, 1, 'refactor', '重複をまとめる', OPUS, { tools: 14, doing: 'Edit auth.ts' })
+    call(0.5, 1, 'Edit session.ts')
+  },
+  ({ spawn, call }) => {
+    spawn(-90, 1, 'data-analyst', 'ログを数える', SONNET, { tools: 39, doing: 'Bash sqlite3' })
+    call(0.5, 1, 'Bash sqlite3')
+  },
+])
+
+const done = reel(3.2, [
+  ({ spawn, call, end }) => {
+    spawn(-25, 1, 'Explore', '呼び出し元を探す', HAIKU, { tools: 6, doing: 'Grep signIn' })
+    call(0.3, 1, 'Read login.ts')
+    end(1.1, 1, 'done')
+  },
+  ({ spawn, call, end }) => {
+    spawn(-25, 1, 'tester', 'テストを走らせる', SONNET, { tools: 6, doing: 'Bash npm test' })
+    call(0.3, 1, 'Bash npm test')
+    end(1.1, 1, 'done')
+  },
+])
 
 const failed = record(({ spawn, call, end }) => {
   spawn(-12, 1, 'test-runner', 'テストを足す', SONNET, { tools: 2, doing: 'Write auth.test.ts' })
@@ -196,14 +248,14 @@ const touched = record(({ spawn, read, write }) => {
 /** 10 の職。順に一撃を当てる。 */
 const CASTS = [
   ['general-purpose', '機能を作る', OPUS, 'Edit auth.ts'],
-  ['Explore', '呼び出し元を探す', HAIKU, 'Grep signIn'],
-  ['Plan', '進め方を決める', OPUS, 'Read schema.sql'],
-  ['claude-code-guide', '使い方を調べる', SONNET, 'WebSearch hooks'],
-  ['web-fetch', '資料を取りに行く', HAIKU, 'WebFetch docs'],
-  ['code-reviewer', '差分を見直す', SONNET, 'Read auth.ts'],
+  ['Explore', '呼び出し元を探す', HAIKU, 'Bash rg signIn'],
+  ['Plan', '進め方を決める', OPUS, 'Write plan.md'],
+  ['claude-code-guide', '使い方を調べる', SONNET, 'Write notes.md'],
+  ['web-fetch', '資料を取りに行く', HAIKU, 'Bash curl docs'],
+  ['code-reviewer', '差分を見直す', SONNET, 'Edit auth.ts'],
   ['tester', 'テストを走らせる', SONNET, 'Bash npm test'],
   ['data-analyst', 'ログを数える', SONNET, 'Bash sqlite3'],
-  ['debugger', '原因を突き止める', OPUS, 'Grep stack'],
+  ['debugger', '原因を突き止める', OPUS, 'Edit trace.ts'],
   ['refactor', '重複をまとめる', OPUS, 'Edit users.ts'],
 ]
 
@@ -213,8 +265,19 @@ const castsOf = from =>
       const n = from + i + 1
 
       // 新しい順に並ぶので、上から順になるように起動の時刻をずらす。
-      spawn(-20 - i, n, type, description, model, { tools: 3 + ((n * 7) % 9), doing })
+      spawn(-20 - i, n, type, description, model, { tools: 1 + ((n * 7) % 8), doing })
       call(0.4 + (from + i) * 0.55, n, doing)
+    })
+  })
+
+/** 10 の職の必殺技。順に、溜めて、放つ。 */
+const specialsOf = from =>
+  record(({ spawn, call }) => {
+    CASTS.slice(from, from + 5).forEach(([type, description, model], i) => {
+      const n = from + i + 1
+
+      spawn(-40 - i, n, type, description, model, { tools: 9 + (n % 3) * 10, doing: 'Read auth.ts' })
+      call(0.4 + i * 1.1, n, 'Bash npm test')
     })
   })
 
@@ -240,13 +303,15 @@ const tree = record(({ spawn }) => {
  */
 export const SCENES = {
   demo: { duration: 13.6, pad: 16, panels: [{ kind: 'agents', W: 340, at: whole }, { kind: 'files', W: 340, at: whole }] },
-  'fx-spawn': { duration: 2.8, pad: 10, panels: [{ kind: 'agents', W: 300, at: spawned }] },
-  'fx-strike': { duration: 2.4, pad: 10, panels: [{ kind: 'agents', W: 300, at: struck }] },
-  'fx-aura': { duration: 3.4, pad: 10, panels: [{ kind: 'agents', W: 300, at: aura }] },
-  'fx-done': { duration: 3.2, pad: 10, panels: [{ kind: 'agents', W: 300, at: done }] },
+  'fx-spawn': { duration: 7.8, pad: 10, panels: [{ kind: 'agents', W: 300, at: spawned }] },
+  'fx-strike': { duration: 8.4, pad: 10, panels: [{ kind: 'agents', W: 300, at: struck }] },
+  'fx-special': { duration: 8.4, pad: 10, panels: [{ kind: 'agents', W: 300, at: special }] },
+  'fx-aura': { duration: 6.4, pad: 10, panels: [{ kind: 'agents', W: 300, at: aura }] },
+  'fx-done': { duration: 6.4, pad: 10, panels: [{ kind: 'agents', W: 300, at: done }] },
   'fx-failed': { duration: 3.2, pad: 10, panels: [{ kind: 'agents', W: 300, at: failed }] },
   'fx-files': { duration: 5.4, pad: 10, panels: [{ kind: 'files', W: 300, at: touched }] },
-  casts: { duration: 6.6, pad: 16, panels: [{ kind: 'agents', W: 340, at: castsOf(0) }, { kind: 'agents', W: 340, at: castsOf(5) }] },
+  casts: { duration: 7.2, pad: 16, panels: [{ kind: 'agents', W: 340, at: castsOf(0) }, { kind: 'agents', W: 340, at: castsOf(5) }] },
+  specials: { duration: 7.4, pad: 16, panels: [{ kind: 'agents', W: 340, at: specialsOf(0) }, { kind: 'agents', W: 340, at: specialsOf(5) }] },
   looks: { duration: 5, pad: 12, panels: [{ kind: 'agents', W: 340, at: looks }] },
   tree: { duration: 5.6, pad: 12, panels: [{ kind: 'agents', W: 340, at: tree }] },
 }

@@ -1,9 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { CAST, STAGE, castOf, emblem, figure, headDefs, hitPoint, lookOf, weaponOf } from './chars.js'
+import { CAST, STAGE, bust, castOf, emblem, figure, gripOf, headDefs, hitPoint, lookOf, weaponOf } from './chars.js'
 import type { Cast, Pose } from './chars.js'
-import { agentsKoma, agentsPages, agentTree, plainLines, trunksOf } from './draw.js'
+import { agentsKoma, agentsPages, agentTree, beatOf, plainLines, trunksOf } from './draw.js'
+import { EL, MOVES, awakenFx, doneFx, enterFx, failFx, specialFx, strikeFx } from './fx.js'
 import type { AgentRun } from '../types'
 
 const PANE = {
@@ -21,7 +22,7 @@ const PANE = {
 } as const
 
 const CASTS: Cast[] = ['hero', 'blade', 'scout', 'tactician', 'brawn', 'sage', 'mage', 'lancer', 'archer', 'guard']
-const POSES: Pose[] = ['idleA', 'idleB', 'windup', 'strike', 'cheer', 'down', 'jump']
+const POSES: Pose[] = ['idleA', 'idleB', 'windup', 'strike', 'cheer', 'down', 'jump', 'power']
 
 /** エンジンの一覧に載る1体。 */
 const listed = (id: string, status: string, over: Record<string, unknown> = {}) => ({
@@ -254,10 +255,17 @@ test('状態ごとにポーズが変わり、絵は大きさの上限に収ま�
   const failed = agentsKoma(344, [run(1, { status: 'failed', endedAt: at - 30_000 })], at).source
 
   // 構えは2コマを交互に見せる。一撃と起動は、その間だけ別のコマを出す。
+  // run(1) は Explore（斥候）。踏み込んで当て、瞬いて現れる。
   expect(idle).toContain('animation:mm-ab ')
-  expect(idle).not.toMatch(/mm-lunge \d/)
-  expect(struck).toMatch(/mm-lunge \d/)
-  expect(born).toMatch(/mm-dive \d/)
+  expect(idle).not.toMatch(/fx-b-dash [.\d]/)
+  expect(struck).toMatch(/fx-b-dash [.\d]/)
+  expect(born).toMatch(/fx-in-blink [.\d]/)
+  // 起動のしかたは職で変わる。熱血は空から降り、軍師は陣から立ち上がる。
+  expect(agentsKoma(344, [run(7, { startedAt: at - 50 })], at).source).toMatch(/fx-in-slam [.\d]/)
+  expect(agentsKoma(344, [run(2, { startedAt: at - 50 })], at).source).toMatch(/fx-in-rise [.\d]/)
+  // 完了の直後は跳ね、中断の直後はのけぞる。
+  expect(agentsKoma(344, [run(1, { status: 'done', endedAt: at - 50 })], at).source).toMatch(/fx-leap [.\d]/)
+  expect(agentsKoma(344, [run(1, { status: 'failed', endedAt: at - 50 })], at).source).toMatch(/fx-recoil [.\d]/)
   // 終わったあとは動かない。チェックか × が付く。
   expect(done).not.toContain('animation:mm-ab ')
   expect(failed).not.toContain('animation:mm-ab ')
@@ -275,6 +283,29 @@ test('状態ごとにポーズが変わり、絵は大きさの上限に収ま�
   expect(fired).toContain('class="fx aura1"')
   expect(blazing).toContain('class="fx aura2"')
 
+  // 闘気が立つ回は覚醒。光の柱が立ち、力をこめた姿になり、「ゴゴゴ」が鳴る。
+  const awoke = agentsKoma(344, [run(1, { tools: 15, struckAt: at - 50 })], at).source
+
+  expect(beatOf(run(1, { tools: 15 })).kind).toBe('awaken')
+  expect(awoke).toMatch(/fx-pillar [.\d]/)
+  expect(awoke).toMatch(/fx-surge [.\d]/)
+  expect(awoke).toContain('id="mm-w-gogo"')
+  expect(struck).not.toContain('id="mm-w-gogo"')
+
+  // 10 手ごとに必殺技。顔と技の名前のカットインが入り、技ごとの描き文字が鳴る。
+  const special = agentsKoma(344, [run(1, { tools: 10, struckAt: at - 50 })], at).source
+
+  expect(beatOf(run(1, { tools: 10 })).kind).toBe('special')
+  expect(beatOf(run(1, { tools: 11 })).kind).toBe('strike')
+  expect(beatOf(run(1, { tools: 40 })).kind).toBe('awaken')
+  expect(special).toMatch(/fx-band [.\d]/)
+  expect(special).toContain(`>${MOVES.scout.name}</text>`)
+  expect(special).toContain(`id="mm-w-${MOVES.scout.word}"`)
+  expect(struck).not.toMatch(/fx-band [.\d]/)
+  for (const source of [awoke, special]) {
+    expect(source).not.toMatch(/NaN|undefined|Infinity/)
+  }
+
   // 同じ種類が並んでも、頭の部品は1体ごとに違う。
   const twins = agentsKoma(344, [run(7, {}), run(14, {})], at).source
   const heads = [...twins.matchAll(/<g id="([^"]+)h">(.*?)<\/g>/g)].map(match => match[2])
@@ -282,15 +313,72 @@ test('状態ごとにポーズが変わり、絵は大きさの上限に収ま�
   expect(heads).toHaveLength(2)
   expect(heads[0]).not.toBe(heads[1])
 
-  // 8体が同時に、闘気をまとって一撃を出しても、画像の上限（131,072 字）に収まる。
-  for (const tools of [3, 15, 40]) {
+  // 8体が同時に、一撃・必殺技・覚醒を出しても、画像の上限（131,072 字）に収まる。
+  // 収まらない分は、見せ場から遠い行から効果を省く。いちばん新しい出来事の演出は残る。
+  for (const tools of [3, 10, 15, 40]) {
     const crowd = agentsKoma(
       344,
-      [1, 2, 3, 4, 5, 6, 7, 8].map(n => run(n, { struckAt: at - 50, tools })),
+      [1, 2, 3, 4, 5, 6, 7, 8].map(n => run(n, { struckAt: at - 50 - n * 40, tools, doing: 'Edit a.ts' })),
       at,
     ).source
 
     expect(crowd.length).toBeLessThan(131_072)
+    expect(crowd).toMatch(/fx-(b-\w+|surge) [.\d]/)
+  }
+
+  // 完了と中断が重なっても収まる。
+  const ending = agentsKoma(
+    344,
+    [1, 2, 3, 4, 5, 6, 7, 8].map(n => run(n, { status: n % 2 ? 'done' : 'failed', endedAt: at - 50 })),
+    at,
+  ).source
+
+  expect(ending.length).toBeLessThan(131_072)
+})
+
+test('どの職の技も、どの時点でも、壊れた数を含まない絵になる', async () => {
+  const types = ['general-purpose', 'code-reviewer', 'Explore', 'Plan', 'refactor', 'claude-code-guide', 'data-analyst', 'debugger', 'web-fetch', 'tester']
+  const whole = (made: { back: string; under: string; front: string }) => made.back + made.under + made.front
+
+  for (const cast of CASTS) {
+    // 職ごとに、気の色（4色）と技が決まっている。
+    expect(Object.keys(EL[cast])).toEqual(['deep', 'mid', 'lit', 'hot'])
+    expect(MOVES[cast].name.length).toBeGreaterThan(0)
+  }
+  // 技の名前は、職ごとに違う。
+  expect(new Set(CASTS.map(cast => MOVES[cast].name)).size).toBe(CASTS.length)
+
+  for (const type of types) {
+    for (const n of [1, 2, 3]) {
+      const look = lookOf(type, n)
+      const grip = gripOf(look)
+
+      // 武器の先は、手より前にある（拳と、かざした手は、手のすぐ先）。
+      expect(grip.tip[0]).toBeGreaterThan(0)
+      expect(grip.tip[1]).toBeLessThan(0)
+      expect(bust(look, 'c')).toContain('href="#ch"')
+      // 当たる前（負の時刻）、当たった瞬間、余韻、消えたあと。
+      for (const c of [-0.3, -0.05, 0, 0.08, 0.3, 0.7, 1.4, 5]) {
+        const seed = `${type}${n}`
+        const drawn = [
+          whole(strikeFx(look.cast, c, { seed, grip, isHeavy: true })),
+          whole(strikeFx(look.cast, c, { seed, grip, power: 0.82, flip: -1 })),
+          whole(specialFx(look.cast, c, { seed, grip, reach: 220 })),
+          whole(awakenFx(look.cast, c, { seed, level: 2 })),
+          whole(enterFx(look.cast, c + 0.3, { seed })),
+          whole(doneFx(look.cast, c + 0.3, { seed })),
+          whole(failFx(look.cast, c + 0.3, { seed })),
+        ]
+
+        for (const source of drawn) {
+          expect(source).not.toMatch(/NaN|undefined|Infinity|null/)
+        }
+        // 効果は、終われば何も残さない。
+        if (c === 5) {
+          expect(drawn.join('')).toBe('')
+        }
+      }
+    }
   }
 })
 

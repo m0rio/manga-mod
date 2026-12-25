@@ -642,6 +642,15 @@ const expression = (look, pose) => {
     lips = 'wavy'
   } else if (pose === 'jump') {
     lips = t === 'cool' ? look.mouth : 'open'
+  } else if (pose === 'power') {
+    mood = 'angry'
+    lips = 'shout'
+    eyes = t === 'cool' || look.eyes === 'dot' ? look.eyes : 'blank'
+  } else if (pose === 'glare') {
+    // 決め顔（カットイン用）: にらんで、歯を食いしばる
+    mood = 'angry'
+    lips = t === 'cool' ? 'flat' : t === 'gentle' ? 'grit' : 'grin'
+    eyes = look.eyes === 'dot' || look.eyes === 'soft' || look.eyes === 'round' ? 'fierce' : look.eyes
   }
 
   const hasMask = look.gear.includes('mask') || look.gear.includes('beard')
@@ -676,6 +685,8 @@ const POSES = {
   cheer: { hx: 0, k: 0.93, lean: -3, tilt: -6, feet: [[-6.4, 0], [6.6, 0]] },
   jump: { hx: 0, k: 0.52, lean: 10, tilt: 4, feet: [[-7, -7.5], [6, -10]], lift: 0 },
   down: { hx: 0, k: 0.97, lean: 0, tilt: -10, feet: [[-3.6, 0], [4.4, 0]], nod: 4.4 },
+  // 気合いを入れる: 足を開いて腰を落とし、胸を張って天を仰ぐ
+  power: { hx: 0, k: 0.74, lean: -5, tilt: -9, feet: [[-12.4, 0], [12, 0]] },
 }
 
 // 腕。ポーズごとの手の位置（肩の中心から。手前、奥）と、ひじの曲がる向き、武器の向き（度）。
@@ -689,6 +700,7 @@ const ARMS = {
     cheer: { near: [-11.4, -17, 1], far: [8.6, 10.4, -1] },
     jump: { near: [-12, -5, 1], far: [12.6, -7, -1] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-12.6, 8.6, -1], far: [14.6, 7.6, 1] },
   },
   // 片手で持つ武器（刀、槌、杖、槍など）
   held: {
@@ -699,16 +711,18 @@ const ARMS = {
     cheer: { near: [-12.6, -7.6, -1, -68], far: [8.6, 10.4, -1] },
     jump: { near: [-9, -9.6, 1, -112], far: [12, -5, -1] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-13.6, 6.6, -1, -118], far: [14.6, 7.6, 1] },
   },
   // 肩に担ぐ（槌）
   carry: {
     idleA: { near: [-4.6, 3.4, 1, -146, true], far: [10.6, 9.6, -1] },
     idleB: { near: [-4.4, 4.4, 1, -144, true], far: [10.8, 10.6, -1] },
     windup: { near: [-9.6, -8.6, -1, -128], far: [10.6, 4.6, -1] },
-    strike: { near: [17.6, 5.6, 1, 24], far: [-3.6, 8.6, 1] },
+    strike: { near: [15.6, 8.6, 1, 62], far: [-3.6, 8.6, 1] },
     cheer: { near: [-12.6, -9.6, -1, -74], far: [8.6, 10.4, -1] },
     jump: { near: [-9, -9.6, 1, -112], far: [12, -5, -1] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-13.6, 6.6, -1, -104], far: [14.6, 7.6, 1] },
   },
   // 長い柄（杖、槍）: 奥の手で、体の前に立てて持つ
   pole: {
@@ -719,6 +733,7 @@ const ARMS = {
     cheer: { near: [-11.4, -17, 1], far: [14.6, 5.6, -1, -88] },
     jump: { near: [-12, -5, 1], far: [10, -2, -1, -36] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-12.6, 8.6, -1], far: [15.6, 4.6, 1, -90] },
   },
   // 低く構える（苦無、扇）: 顔の前を空ける
   low: {
@@ -729,6 +744,7 @@ const ARMS = {
     cheer: { near: [-12.6, -7.6, -1, -66], far: [8.6, 10.4, -1] },
     jump: { near: [-9, -9.6, 1, -112], far: [12, -5, -1] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-13.6, 7.6, -1, -122], far: [14.6, 7.6, 1] },
   },
   // 本: 開いて持ち、もう片方の手をかざす
   book: {
@@ -739,6 +755,7 @@ const ARMS = {
     cheer: { near: [-10.4, -16.4, 1, -10], far: [8.6, 10.4, -1] },
     jump: { near: [-9, -6.6, 1, -10], far: [12, -5, -1] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-11.6, -8.6, 1, -10], far: [14.6, 7.6, 1] },
   },
   // 弓: 奥の手で構え、手前の手で引く
   bow: {
@@ -749,6 +766,7 @@ const ARMS = {
     cheer: { near: [-11.4, -17, 1], far: [12.6, -9.6, -1, -30] },
     jump: { near: [-12, -5, 1], far: [12.6, -7, -1, -20] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-12.6, 8.6, -1], far: [15.6, 2.6, 1, -8] },
   },
   // 盾: 奥の手で前に構え、手前の手に剣
   shield: {
@@ -759,6 +777,7 @@ const ARMS = {
     cheer: { near: [-12.6, -8.6, -1, -70], far: [10.6, 8.4, -1] },
     jump: { near: [-9, -9.6, 1, -112], far: [12, -3, -1] },
     down: { near: [3, 11, 1], far: [10, 9, -1] },
+    power: { near: [-13.6, 6.6, -1, -118], far: [13.6, 6.6, 1] },
   },
 }
 
@@ -837,17 +856,10 @@ const shieldOf = (at, accent) =>
 const shoe = (a, color, deg = 0) =>
   `<path transform="translate(${Pa(a)})${deg === 0 ? '' : ` rotate(${deg})`}" d="M-3.8 -1.6Q.6 -3.2 3.4 -1.6Q8.6 -1 8.6 2.1L-4 2.1Z" fill="${color}"/>`
 
-/**
- * 1体の1ポーズ。足もとの中心が原点。id は頭の部品（headDefs）に付けた名前。
- * sway は布のなびき（0 か 1）。構えの2コマで変える。
- */
-export const figure = (look, poseName, id, sway = 0) => {
+/** ポーズを解く。腰・肩・手の位置を、足もとの中心を原点にして返す（倍率を掛ける前）。 */
+const rig = (look, poseName) => {
   const pose = POSES[poseName] ?? POSES.idleA
   const B = BUILDS[look.build] ?? BUILDS.std
-  const [skin, skinDark] = SKINS[look.skin] ?? SKINS[0]
-  const [cloth, clothDark] = CLOTHS[look.cloth] ?? CLOTHS.blue
-  const [pants, pantsDark] = CLOTHS[look.pants] ?? CLOTHS.navy
-  const { accent, wear } = look
   const kit = KITS[look.cast] ?? KITS.hero
   const grip = ARMS[kit.grip] ?? ARMS.fist
   const arms = grip[poseName] ?? grip.idleA
@@ -859,19 +871,57 @@ export const figure = (look, poseName, id, sway = 0) => {
   const across = turn([1, 0], pose.lean)
   const S = add(hip, [up[0] * B.torso, up[1] * B.torso])
   const at = (u, v) => add(mix(S, hip, v), [across[0] * u * lerp(B.sh, B.hip, v), across[1] * u * lerp(B.sh, B.hip, v)])
-  const hs = B.head
-  const head = add(S, [up[0] * 11.4 * hs + 1 + (pose.nod ?? 0), up[1] * 11.4 * hs])
   const nearSh = at(-0.86, 0.08)
   const farSh = at(0.84, 0.06)
+  const hand = spec => add(S, [spec[0] * armScale, spec[1] * armScale])
+  const nearArm = reach(nearSh, hand(arms.near), B.upper, B.lower, arms.near[2])
+  const farArm = reach(farSh, hand(arms.far), B.upper, B.lower, arms.far[2])
+
+  return { pose, B, kit, arms, ankle, legs, hip, up, S, at, nearSh, farSh, nearArm, farArm }
+}
+
+// 武器の先までの長さ（手から）。効果の出どころを、武器の先に合わせるのに使う。
+const TIPS = { fist: 3, katana: 29, hammer: 21, kunai: 13, fan: 12, book: 3, staff: 21.5, spear: 29.5, bow: 8, sword: 22 }
+
+/**
+ * 武器を持つ手と、武器の先の位置。足もとの中心を原点にした、絵の上の座標で返す。deg は武器の向き（度）。
+ * 1体ごとの体格で腕の長さが違うので、効果の出どころは、これで1体ずつ合わせる。
+ */
+export const gripOf = (look, poseName = 'strike') => {
+  const { kit, arms, nearArm, farArm } = rig(look, poseName)
+  // 武器を持つのは、向きの決まっている側の手。本は、かざした奥の手から術を放つ。拳は手前の手。
+  const isFar = kit.weapon === 'book' || (arms.near[3] === undefined && arms.far[3] !== undefined)
+  const arm = isFar ? farArm : nearArm
+  const set = isFar ? arms.far[3] : arms.near[3]
+  // 向きの無い手（拳、かざした手）は、前腕の向きを使う。
+  const deg = set === undefined || kit.weapon === 'book' ? (Math.atan2(arm.end[1] - arm.mid[1], arm.end[0] - arm.mid[0]) * 180) / Math.PI : set
+  const reachOut = turn([TIPS[kit.weapon] ?? 3, 0], deg)
+
+  return {
+    hand: [arm.end[0] * SCALE, arm.end[1] * SCALE],
+    tip: [(arm.end[0] + reachOut[0]) * SCALE, (arm.end[1] + reachOut[1]) * SCALE],
+    deg,
+  }
+}
+
+/**
+ * 1体の1ポーズ。足もとの中心が原点。id は頭の部品（headDefs）に付けた名前。
+ * sway は布のなびき（0 か 1）。構えの2コマで変える。
+ */
+export const figure = (look, poseName, id, sway = 0) => {
+  const { pose, B, kit, arms, ankle, legs, hip, up, S, at, nearSh, farSh, nearArm, farArm } = rig(look, poseName)
+  const [skin, skinDark] = SKINS[look.skin] ?? SKINS[0]
+  const [cloth, clothDark] = CLOTHS[look.cloth] ?? CLOTHS.blue
+  const [pants, pantsDark] = CLOTHS[look.pants] ?? CLOTHS.navy
+  const { accent, wear } = look
+  const hs = B.head
+  const head = add(S, [up[0] * 11.4 * hs + 1 + (pose.nod ?? 0), up[1] * 11.4 * hs])
   const nearHip = add(hip, [-B.hip * 0.5, 0])
   const farHip = add(hip, [B.hip * 0.5, 0])
   const nearFoot = [pose.feet[0][0], pose.feet[0][1] - ankle]
   const farFoot = [pose.feet[1][0], pose.feet[1][1] - ankle]
   const nearLeg = reach(nearHip, nearFoot, B.thigh, B.shin, poseName === 'jump' ? -1 : 1)
   const farLeg = reach(farHip, farFoot, B.thigh, B.shin, -1)
-  const hand = spec => add(S, [spec[0] * armScale, spec[1] * armScale])
-  const nearArm = reach(nearSh, hand(arms.near), B.upper, B.lower, arms.near[2])
-  const farArm = reach(farSh, hand(arms.far), B.upper, B.lower, arms.far[2])
   const isLong = wear === 'robe' || wear === 'coat'
   const isBare = wear === 'tank' || wear === 'ninja'
   const hasSleeve = !isBare
@@ -1087,6 +1137,11 @@ export const headDefs = (look, id) => {
 
   return `<g id="${id}b">${parts.back}</g><g id="${id}h">${parts.skull}</g><g id="${id}f">${parts.front}</g>`
 }
+
+/** 顔のアップ。頭の中心が原点。必殺技のカットインに使う。id は headDefs に付けた名前。 */
+export const bust = (look, id, pose = 'glare') =>
+  `<g stroke="${INK}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke" fill="none">` +
+  `<use href="#${id}b"/><use href="#${id}h"/>${expression(look, pose)}<use href="#${id}f"/></g>`
 
 // ───────── 職と、1体ごとの見た目 ─────────
 
