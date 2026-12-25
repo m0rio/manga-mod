@@ -29,9 +29,9 @@
     <th>15 手・40 手</th>
   </tr>
   <tr>
-    <td><img src="docs/fx-spawn.gif" width="270" alt="サブエージェントが飛び込んで着地し、ポンと描き文字が出る"></td>
-    <td><img src="docs/fx-strike.gif" width="270" alt="ツールを呼ぶたびに、剣士が振りかぶって斬る"></td>
-    <td><img src="docs/fx-aura.gif" width="270" alt="15 手目で足もとから闘気が立ち、ゴゴゴゴと描き文字が出る"></td>
+    <td valign="top"><img src="docs/fx-spawn.gif" width="240" alt="サブエージェントが飛び込んで着地し、ポンと描き文字が出る"></td>
+    <td valign="top"><img src="docs/fx-strike.gif" width="240" alt="ツールを呼ぶたびに、剣士が振りかぶって斬る"></td>
+    <td valign="top"><img src="docs/fx-aura.gif" width="240" alt="15 手目で足もとから闘気が立ち、ゴゴゴゴと描き文字が出る"></td>
   </tr>
   <tr>
     <td>飛び込んで着地。<b>ポン</b></td>
@@ -44,9 +44,9 @@
     <th>ファイル</th>
   </tr>
   <tr>
-    <td><img src="docs/fx-done.gif" width="270" alt="完了すると、拳を突き上げて跳ね、ドン! と描き文字が出る"></td>
-    <td><img src="docs/fx-failed.gif" width="270" alt="中断すると、赤い斬撃を受けて倒れ、× が付く"></td>
-    <td><img src="docs/fx-files.gif" width="270" alt="読んだファイルがきらめき、書いたファイルに ズザッ と描き文字が出て、増減の行数が付く"></td>
+    <td valign="top"><img src="docs/fx-done.gif" width="240" alt="完了すると、拳を突き上げて跳ね、ドン! と描き文字が出る"></td>
+    <td valign="top"><img src="docs/fx-failed.gif" width="240" alt="中断すると、赤い斬撃を受けて倒れ、× が付く"></td>
+    <td valign="top"><img src="docs/fx-files.gif" width="240" alt="読んだファイルがきらめき、書いたファイルに ズザッ と描き文字が出て、増減の行数が付く"></td>
   </tr>
   <tr>
     <td>跳ねる。<b>ドン!</b></td>
@@ -89,8 +89,8 @@
     <th>子は、起動した親のすぐ下</th>
   </tr>
   <tr>
-    <td><img src="docs/looks.gif" width="400" alt="同じ種類のサブエージェントが5体、次々に起動する。髪型も服も1体ごとに違う"></td>
-    <td><img src="docs/tree.gif" width="400" alt="サブエージェントが子を起動すると、親のすぐ下に線でつながって並ぶ"></td>
+    <td valign="top"><img src="docs/looks.gif" width="380" alt="同じ種類のサブエージェントが5体、次々に起動する。髪型も服も1体ごとに違う"></td>
+    <td valign="top"><img src="docs/tree.gif" width="380" alt="サブエージェントが子を起動すると、親のすぐ下に線でつながって並ぶ"></td>
   </tr>
 </table>
 
