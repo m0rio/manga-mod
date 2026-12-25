@@ -2,77 +2,107 @@
 <meta charset="utf-8">
 <title>manga-mod の見本</title>
 <!--
-  README の動く見本。台本（scene.js）の記録を、hooks/draw.js にそのまま描かせる。
-  - そのまま開く: 台本を繰り返し再生する。
-  - ?sheet=N: N 枚目のコマ送りの一覧を並べる（make.py が撮る）。
+  README の動く見本。台本（scenes.js）の記録を、hooks/draw.js にそのまま描かせる。
+  - ?scene=名前: その場面を繰り返し再生する（無ければ demo）。
+  - ?scene=名前&sheet=N&per=P&h=H: N 枚目のコマ送りの一覧を並べる（make.py が撮る）。
+  - ?meta: 場面ごとの大きさとコマ数を JSON で書き出す（make.py が読む）。
   モジュールを読むので、リポジトリの根で `python3 -m http.server` を立てて開く。
 -->
 <style>
   body { margin: 0; background: #f7f6ff; }
   .frame { position: relative; float: left; overflow: hidden; background: #f7f6ff; }
   .frame img { position: absolute; display: block; }
+  pre { margin: 0; }
 </style>
 <body>
 <script type="module">
   import { agentsPages, filesKoma } from '../../hooks/draw.js'
-  import { DURATION, FPS, ROOT, stateAt } from './scene.js'
+  import { FPS, ROOT, SCENES } from './scenes.js'
 
   const query = new URLSearchParams(location.search)
-  /** コマの幅、余白、1コマの大きさ。make.py と合わせる。 */
-  const W = 340
-  const PAD = 16
-  const FRAME = { w: PAD * 3 + W * 2, h: 520 }
-  const TOTAL = Math.round(DURATION * FPS)
 
   // 絵は「出来事から t 秒たった所」を負の遅延で持つ。止めれば、その瞬間の姿になる。
   const still = source => source.replace('<style>', '<style>*{animation-play-state:paused!important}')
 
-  const picture = (drawn, x) => {
-    const el = new Image()
+  /** t 秒の時点の、コマの絵を左から順に。 */
+  const drawnAt = (scene, t) =>
+    scene.panels.map(panel => {
+      const { agents, files, at } = panel.at(t)
 
-    el.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(still(drawn.source))}`
-    el.alt = drawn.alt
-    el.width = W
-    el.height = drawn.height
-    el.style.left = `${x}px`
-    el.style.top = `${PAD}px`
+      return panel.kind === 'agents' ? agentsPages(panel.W, agents, at).pages[0] : filesKoma(panel.W, files, ROOT, at)
+    })
 
-    return el
+  const framesOf = scene => Math.round(scene.duration * FPS)
+  const widthOf = scene => scene.panels.reduce((x, panel) => x + panel.W + scene.pad, scene.pad)
+
+  /** いちばん背の高いコマに合わせた高さ。撮った絵を割り切れるよう、偶数にする。 */
+  const heightOf = scene => {
+    let tallest = 0
+
+    for (let i = 0; i < framesOf(scene); i++) {
+      tallest = Math.max(tallest, ...drawnAt(scene, i / FPS).map(drawn => drawn.height))
+    }
+
+    return Math.ceil((tallest + scene.pad * 2) / 2) * 2
   }
 
-  const frameAt = t => {
-    const { agents, files, at } = stateAt(t)
+  const frameAt = (scene, t, height) => {
     const el = document.createElement('div')
+    let x = scene.pad
 
     el.className = 'frame'
-    el.style.width = `${FRAME.w}px`
-    el.style.height = `${FRAME.h}px`
-    el.append(picture(agentsPages(W, agents, at).pages[0], PAD), picture(filesKoma(W, files, ROOT, at), PAD * 2 + W))
+    el.style.width = `${widthOf(scene)}px`
+    el.style.height = `${height}px`
+    drawnAt(scene, t).forEach((drawn, i) => {
+      const picture = new Image()
+
+      picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(still(drawn.source))}`
+      picture.alt = drawn.alt
+      picture.width = scene.panels[i].W
+      picture.height = drawn.height
+      picture.style.left = `${x}px`
+      picture.style.top = `${scene.pad}px`
+      el.append(picture)
+      x += scene.panels[i].W + scene.pad
+    })
 
     return el
   }
 
-  if (query.has('sheet')) {
-    const per = Number(query.get('per') ?? 12)
-    const first = Number(query.get('sheet')) * per
+  if (query.has('meta')) {
+    const meta = Object.entries(SCENES).map(([name, scene]) => ({ name, w: widthOf(scene), h: heightOf(scene), frames: framesOf(scene), fps: FPS }))
+    const el = document.createElement('pre')
 
-    for (let i = first; i < Math.min(TOTAL, first + per); i++) {
-      document.body.append(frameAt(i / FPS))
-    }
+    el.id = 'meta'
+    el.textContent = JSON.stringify(meta)
+    document.body.append(el)
   } else {
-    const started = performance.now()
-    let shown
+    const scene = SCENES[query.get('scene') ?? 'demo']
 
-    const tick = async () => {
-      const next = frameAt((((performance.now() - started) / 1000) % DURATION))
+    if (query.has('sheet')) {
+      const per = Number(query.get('per') ?? 12)
+      const first = Number(query.get('sheet')) * per
+      const height = Number(query.get('h') ?? heightOf(scene))
 
-      await Promise.all([...next.querySelectorAll('img')].map(el => el.decode()))
-      shown?.remove()
-      document.body.append(next)
-      shown = next
-      setTimeout(tick, 1000 / FPS)
+      for (let i = first; i < Math.min(framesOf(scene), first + per); i++) {
+        document.body.append(frameAt(scene, i / FPS, height))
+      }
+    } else {
+      const height = heightOf(scene)
+      const started = performance.now()
+      let shown
+
+      const tick = async () => {
+        const next = frameAt(scene, ((performance.now() - started) / 1000) % scene.duration, height)
+
+        await Promise.all([...next.querySelectorAll('img')].map(el => el.decode()))
+        shown?.remove()
+        document.body.append(next)
+        shown = next
+        setTimeout(tick, 1000 / FPS)
+      }
+
+      tick()
     }
-
-    tick()
   }
 </script>

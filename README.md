@@ -2,22 +2,67 @@
 
 > A side panel (mod) for Claude Code that shows your subagents and touched files as manga panels. The rest of this README is in Japanese.
 
-漫画のコマで、Claude Code の動きを見せるサイドパネル。配色（白い紙、墨、すみれ色の線、ピンクの差し色）も一緒に入る。
+漫画のコマで、Claude Code の動きを見せるサイドパネル。サブエージェントは、少年漫画風のキャラクターが演じる。
 
 ![動く見本。サブエージェントが飛び込み、ツールを呼ぶたびに一撃を当て、完了で跳ね、中断で倒れる。ファイルのコマには、読み書きがその場で載る](docs/demo.gif)
 
-見本の記録を、この mod の描画コードにそのまま描かせて撮った（[docs/demo](docs/demo)）。
+<sub>このページの動く絵はどれも、見本の記録を、この mod の描画コードにそのまま描かせて撮ったもの（[docs/demo](docs/demo)）。</sub>
 
-| コマ | 載せるもの |
+## 入れ方
+
+| どこから | やり方 |
 |---|---|
-| エージェント | サブエージェントごとに、少年漫画風のキャラクター、いまの動き（最後に使ったツールと対象）、経過時間、ツールの回数、モデル名。メイン（この会話）を根にした木で並び、子は起動した親のすぐ下に線でつながり、「1の子」と出る。8体以上になると「すべて展開」のボタンが出る（既定は7体まで。展開は60体まで）。いちばん下に、起動された種類ごとの職（印と名前）と体数の一覧 |
-| ファイル | このセッションで読んだ・書いたファイルと親フォルダ。読んだ ○、編集 ◆、新規 ★。増減の行数、編集の回数、だれが触ったかの番号 |
+| ターミナルの Claude Code のプロンプト | `/plugin install manga-mod --marketplace m0rio/manga-mod` |
+| シェル | `claude plugin install manga-mod --marketplace m0rio/manga-mod` |
+| デスクトップアプリ | 入力欄の横の + → Plugins → Add marketplace に `m0rio/manga-mod` → Add plugin |
+
+パネルは、最初のサブエージェントの起動か、最初の書き込みで、一度だけ自動で開く。`/manga` で開閉、`/manga clear` で記録を消す。
+
+## 動き
+
+出来事の瞬間だけ動く。
+
+<table>
+  <tr>
+    <th>起動</th>
+    <th>ツールを呼ぶ</th>
+    <th>15 手・40 手</th>
+  </tr>
+  <tr>
+    <td><img src="docs/fx-spawn.gif" width="270" alt="サブエージェントが飛び込んで着地し、ポンと描き文字が出る"></td>
+    <td><img src="docs/fx-strike.gif" width="270" alt="ツールを呼ぶたびに、剣士が振りかぶって斬る"></td>
+    <td><img src="docs/fx-aura.gif" width="270" alt="15 手目で足もとから闘気が立ち、ゴゴゴゴと描き文字が出る"></td>
+  </tr>
+  <tr>
+    <td>飛び込んで着地。<b>ポン</b></td>
+    <td>振りかぶって、当てる</td>
+    <td>闘気が立つ。<b>ゴゴゴゴ</b></td>
+  </tr>
+  <tr>
+    <th>完了</th>
+    <th>中断</th>
+    <th>ファイル</th>
+  </tr>
+  <tr>
+    <td><img src="docs/fx-done.gif" width="270" alt="完了すると、拳を突き上げて跳ね、ドン! と描き文字が出る"></td>
+    <td><img src="docs/fx-failed.gif" width="270" alt="中断すると、赤い斬撃を受けて倒れ、× が付く"></td>
+    <td><img src="docs/fx-files.gif" width="270" alt="読んだファイルがきらめき、書いたファイルに ズザッ と描き文字が出て、増減の行数が付く"></td>
+  </tr>
+  <tr>
+    <td>跳ねる。<b>ドン!</b></td>
+    <td>倒れる。<b>×</b></td>
+    <td>読むと きらめき、書くと <b>ズザッ</b></td>
+  </tr>
+</table>
 
 ## キャラクター
 
-サブエージェントの種類で**職**が決まり、起動した順の番号で**見た目**が決まる。同じ種類が何体並んでも、同じ顔は並ばない。メインの Claude は出ない。
+### 種類で、職が決まる
 
-![10の職と、1体ごとに変わる見た目。下は7つのポーズ](docs/cast.png)
+![10 の職が、順に一撃を当てる。拳と槌は衝撃の星、刃物と槍は斬撃、扇・本・杖はきらめき、弓は飛ぶ矢](docs/casts.gif)
+
+<details>
+<summary>職と、演じる種類の対応</summary>
 
 | 職 | 武器 | 演じる種類（名前に含む語で決まる） |
 |---|---|---|
@@ -32,9 +77,29 @@
 | 槍兵 | 槍 | 突き止める種類（debug、fix、bug、trace） |
 | 怪力 | 槌 | 作る種類（build、refactor、migrate、implement、deploy） |
 
-どれにも当たらない種類は、名前から、剣士・怪力・術士・槍兵・射手・守護のどれかにいつも同じく決まる。
+どれにも当たらない種類は、名前から、剣士・怪力・術士・槍兵・射手・守護のどれかにいつも同じく決まる。メインの Claude は出ない。
 
-| 1体ごとに変わるもの | 幅 |
+</details>
+
+### 番号で、見た目が決まる。親子は、木でつながる
+
+<table>
+  <tr>
+    <th>同じ種類でも、同じ顔は並ばない</th>
+    <th>子は、起動した親のすぐ下</th>
+  </tr>
+  <tr>
+    <td><img src="docs/looks.gif" width="400" alt="同じ種類のサブエージェントが5体、次々に起動する。髪型も服も1体ごとに違う"></td>
+    <td><img src="docs/tree.gif" width="400" alt="サブエージェントが子を起動すると、親のすぐ下に線でつながって並ぶ"></td>
+  </tr>
+</table>
+
+<details>
+<summary>1体ごとに変わるもの</summary>
+
+![10の職と、1体ごとに変わる見た目。下は7つのポーズ](docs/cast.png)
+
+| 変わるもの | 幅 |
 |---|---|
 | 髪型 | 15種（逆立ち、炎、ポニーテール、三つ編み、坊主 など） |
 | 髪の色 | 11色 |
@@ -47,11 +112,27 @@
 
 どのキャラクターも、少年漫画によくある型から組み立てたオリジナル。特定の作品の人物には似せていない。
 
-## 演出
+</details>
 
-出来事の瞬間だけ動く。静止時は、構えの弾みと足もとの小石のほかは動かない。
+## くわしく
 
-![コマの見え方。左から、構え、ツールを呼んだ瞬間、完了と中断](docs/koma.png)
+<details>
+<summary>コマに載るもの、載らないもの</summary>
+
+| コマ | 載せるもの |
+|---|---|
+| エージェント | キャラクター、いまの動き（最後に使ったツールと対象）、経過時間、ツールの回数、モデル名。いちばん下に、種類ごとの職と体数 |
+| ファイル | 読んだ・書いたファイルと親フォルダ。読んだ ○、編集 ◆、新規 ★。増減の行数、編集の回数、だれが触ったかの番号 |
+
+- 8体以上になると「すべて展開」のボタンが出る（既定は7体まで。展開は60体まで）。
+- Bash 経由のファイル変更（`sed -i`、`git checkout` など）は載らない。Read、Edit、Write、NotebookEdit の呼び出しだけを数える。
+- 進捗の割合は載らない。分からない割合を棒にはしない。
+- 配色（白い紙、墨、すみれ色の線、ピンクの差し色）も一緒に入る。
+
+</details>
+
+<details>
+<summary>演出の一覧</summary>
 
 | 出来事 | キャラクター | 効果 |
 |---|---|---|
@@ -64,29 +145,12 @@
 | ファイルへの書き込み | — | ズザッ、土煙、集中線（名前と数字の間の空きに出る） |
 | ファイルの読み込み | — | きらめき |
 
-OS の「視差効果を減らす」が有効なら、効果は出ず、状態だけが変わる。
+静止時は、構えの弾みと足もとの小石のほかは動かない。OS の「視差効果を減らす」が有効なら、効果は出ず、状態だけが変わる。
 
-## 入れ方
+</details>
 
-| どこから | やり方 |
-|---|---|
-| ターミナルの Claude Code のプロンプト | `/plugin install manga-mod --marketplace m0rio/manga-mod` |
-| シェル | `claude plugin install manga-mod --marketplace m0rio/manga-mod` |
-| デスクトップアプリ | 入力欄の横の + → Plugins → Add marketplace に `m0rio/manga-mod` → Add plugin |
-
-ターミナルでは、`y` でマーケットを足し、範囲を選ぶ。
-
-## 使い方
-
-- パネルは、セッションで最初にサブエージェントが起動したとき、または最初にファイルを書いたときに、一度だけ自動で開く。
-- `/manga` で開閉する。`/manga clear` で記録を消す。
-
-## 載らないもの
-
-- Bash 経由のファイル変更（`sed -i`、`git checkout` など）。Read、Edit、Write、NotebookEdit の呼び出しだけを数える。
-- 進捗の割合。分からない割合を棒にはしない。
-
-## 中身
+<details>
+<summary>中身</summary>
 
 | 場所 | 役目 |
 |---|---|
@@ -98,9 +162,12 @@ OS の「視差効果を減らす」が有効なら、効果は出ず、状態�
 | `hooks/make-colors.js` | 配色を作る（Claude Code の mod 作成キットの生成物。手を入れない） |
 | `hooks/register.test.tsx` | テスト |
 | `types/index.d.ts` | `$.state` に置く値の型 |
-| `docs/` | README の画像。`docs/demo/` は動く見本の台本と、撮るスクリプト |
+| `docs/` | README の絵。`docs/demo/` は動く見本の台本と、撮るスクリプト |
 
-## 開発
+</details>
+
+<details>
+<summary>開発</summary>
 
 手もとのフォルダから読み込んで試す。
 
@@ -115,11 +182,13 @@ claude plugin validate .
 claude plugin test .
 ```
 
-見た目を変えたら、README の動く見本を撮り直す（Pillow と Google Chrome が要る）。
+見た目を変えたら、README の動く絵を撮り直す（Pillow と Google Chrome が要る）。場面は `docs/demo/scenes.js` に並べてある。
 
 ```
 python3 docs/demo/make.py
 ```
+
+</details>
 
 ## ライセンス
 
